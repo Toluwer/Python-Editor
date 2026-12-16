@@ -1672,12 +1672,14 @@ const Workspace = (() => {
 
     render();
     editor.layout();
+    PythonIntelligence.attach(monaco, editor);
   };
 
   render();
   return {
     render,
     mount,
+    ensureModel:getModel,
     snapshot:() => ({
       active:state.active,
       files:Object.fromEntries(
@@ -1685,6 +1687,248 @@ const Workspace = (() => {
       )
     })
   };
+})();
+
+const PythonIntelligence = (() => {
+  const source = "const base = \"https://cdn.jsdelivr.net/pyodide/v314.0.8/full/\";\nconst pythonSource = \"import json\\nimport re\\nfrom pathlib import Path\\nimport jedi\\n\\n_ROOT = Path(\\\"/home/python-editor\\\")\\n_PROJECT = jedi.Project(str(_ROOT))\\n_KNOWN = {}\\n_VALID = re.compile(r\\\"^[A-Za-z0-9_.-]+\\\\.py$\\\")\\n\\ndef _doc(name):\\n    try:\\n        return name.docstring(fast=True)[:1500]\\n    except Exception:\\n        return \\\"\\\"\\n\\ndef _location(name):\\n    path = getattr(name, \\\"module_path\\\", None)\\n    if not path:\\n        return None\\n    path = Path(str(path))\\n    if path.parent != _ROOT or not _VALID.fullmatch(path.name):\\n        return None\\n    line = getattr(name, \\\"line\\\", None)\\n    column = getattr(name, \\\"column\\\", None)\\n    if line is None or column is None:\\n        return None\\n    return {\\\"file\\\": path.name, \\\"line\\\": int(line),\\n            \\\"column\\\": int(column), \\\"length\\\": len(name.name or \\\"\\\")}\\n\\ndef _analyze(payload):\\n    request = json.loads(payload)\\n    files = request.get(\\\"files\\\", {})\\n    filename = request.get(\\\"file\\\", \\\"\\\")\\n    kind = request.get(\\\"kind\\\", \\\"\\\")\\n    if not isinstance(files, dict) or not _VALID.fullmatch(filename) or filename not in files:\\n        return json.dumps({\\\"items\\\": []})\\n\\n    files = {name: content for name, content in files.items()\\n             if isinstance(name, str) and _VALID.fullmatch(name) and isinstance(content, str)}\\n    for old in list(_KNOWN):\\n        if old not in files:\\n            path = _ROOT / old\\n            if path.exists():\\n                path.unlink()\\n            del _KNOWN[old]\\n    for name, content in files.items():\\n        if _KNOWN.get(name) != content:\\n            (_ROOT / name).write_text(content, encoding=\\\"utf-8\\\")\\n            _KNOWN[name] = content\\n\\n    script = jedi.Script(code=files[filename], path=str(_ROOT / filename), project=_PROJECT)\\n    line = max(1, int(request.get(\\\"line\\\") or 1))\\n    column = max(0, int(request.get(\\\"column\\\") or 0))\\n\\n    if kind == \\\"complete\\\":\\n        items = []\\n        for name in script.complete(line, column)[:130]:\\n            items.append({\\\"label\\\": name.name, \\\"kind\\\": name.type,\\n                          \\\"detail\\\": name.description,\\n                          \\\"doc\\\": _doc(name) if len(items) < 45 else \\\"\\\"})\\n        return json.dumps({\\\"items\\\": items})\\n\\n    if kind == \\\"hover\\\":\\n        names = script.infer(line, column) or script.goto(line, column, follow_imports=True)\\n        return json.dumps({\\\"items\\\": [{\\\"label\\\": n.description, \\\"doc\\\": _doc(n)}\\n                                     for n in names[:3]]})\\n\\n    if kind == \\\"signature\\\":\\n        items = [{\\\"label\\\": n.to_string(), \\\"doc\\\": _doc(n),\\n                  \\\"parameters\\\": [p.to_string() for p in n.params],\\n                  \\\"active\\\": int(n.index or 0)}\\n                 for n in script.get_signatures(line, column)[:5]]\\n        return json.dumps({\\\"items\\\": items})\\n\\n    if kind in (\\\"definition\\\", \\\"references\\\"):\\n        names = (script.goto(line, column, follow_imports=True)\\n                 if kind == \\\"definition\\\" else script.get_references(line, column))\\n        locations = [_location(n) for n in names[:160]]\\n        return json.dumps({\\\"items\\\": [loc for loc in locations if loc]})\\n\\n    if kind == \\\"diagnostics\\\":\\n        errors = [{\\\"message\\\": n.get_message(), \\\"line\\\": n.line, \\\"column\\\": n.column,\\n                   \\\"endLine\\\": n.until_line, \\\"endColumn\\\": n.until_column}\\n                  for n in script.get_syntax_errors()[:120]]\\n        return json.dumps({\\\"items\\\": errors})\\n\\n    return json.dumps({\\\"items\\\": []})\\n\";\nlet runtime;\nlet startup;\n\nconst boot = async () => {\n  const { loadPyodide } = await import(base + \"pyodide.mjs\");\n  runtime = await loadPyodide({ indexURL:base });\n  runtime.FS.mkdirTree(\"/home/python-editor\");\n  await runtime.loadPackage(\"jedi\");\n  runtime.runPython(pythonSource);\n};\n\nself.onmessage = async event => {\n  const { id, payload } = event.data;\n  if (event.data.type !== \"analyze\") return;\n\n  try {\n    if (!startup) startup = boot();\n    await startup;\n    runtime.globals.set(\"__analysis_payload\", JSON.stringify(payload));\n    let result;\n\n    try {\n      result = runtime.runPython(\"_analyze(__analysis_payload)\");\n    } finally {\n      runtime.globals.delete(\"__analysis_payload\");\n    }\n\n    self.postMessage({ type:\"result\", id, result:JSON.parse(result) });\n  } catch (error) {\n    self.postMessage({ type:\"error\", id, message:String(error?.message || error) });\n  }\n};";
+  const awaiting = new Map();
+  const timers = new Map();
+  let worker = null;
+  let api = null;
+  let editor = null;
+  let nextId = 0;
+  let failed = false;
+
+  const fail = message => {
+    if (failed) return;
+    failed = true;
+    document.getElementById("state").textContent =
+      "Python IntelliSense unavailable. Monaco editing still works.";
+    console.error("Python language service:", message);
+    for (const done of awaiting.values()) done(null);
+    awaiting.clear();
+    worker?.terminate();
+    worker = null;
+  };
+
+  const query = (kind, model, position, token) => {
+    if (failed || !worker || !model || model.isDisposed?.()
+        || token?.isCancellationRequested) return Promise.resolve(null);
+
+    const file = decodeURIComponent(model.uri.path.slice(1));
+    const files = Workspace.snapshot().files;
+    if (!Object.hasOwn(files, file)) return Promise.resolve(null);
+    files[file] = model.getValue();
+
+    return new Promise(resolve => {
+      const id = ++nextId;
+      awaiting.set(id, resolve);
+
+      try {
+        worker.postMessage({
+          type:"analyze",
+          id,
+          payload:{
+            kind, file, files,
+            line:position?.lineNumber ?? 1,
+            column:Math.max(0, (position?.column ?? 1) - 1)
+          }
+        });
+      } catch (error) {
+        awaiting.delete(id);
+        resolve(null);
+        fail(error);
+      }
+    });
+  };
+
+  const getLocations = items => {
+    const locations = [];
+
+    for (const item of items || []) {
+      const model = Workspace.ensureModel(item.file);
+      if (!model) continue;
+      const line = Math.max(1, Number(item.line) || 1);
+      const column = Math.max(1, (Number(item.column) || 0) + 1);
+      const length = Math.max(1, Number(item.length) || 1);
+      locations.push({
+        uri:model.uri,
+        range:new api.Range(line, column, line, column + length)
+      });
+    }
+    return locations;
+  };
+
+  const checkSyntax = model => {
+    if (!model || model.isDisposed?.()) return;
+    const key = model.uri.toString();
+    clearTimeout(timers.get(key));
+
+    timers.set(key, setTimeout(async () => {
+      timers.delete(key);
+      if (model.isDisposed?.()) return;
+
+      const revision = model.getVersionId();
+      const result = await query("diagnostics", model);
+      if (!result || model.isDisposed?.() || revision !== model.getVersionId()) return;
+
+      const markers = (result.items || []).map(error => {
+        const line = Math.max(1, error.line || 1);
+        const column = Math.max(1, (error.column || 0) + 1);
+        const endLine = Math.max(line, error.endLine || line);
+        const endColumn = Math.max(endLine === line ? column + 1 : 1, (error.endColumn || 0) + 1);
+        return {
+          severity:api.MarkerSeverity.Error,
+          message:error.message || "Invalid Python syntax",
+          source:"Jedi",
+          startLineNumber:line,
+          startColumn:column,
+          endLineNumber:endLine,
+          endColumn
+        };
+      });
+
+      api.editor.setModelMarkers(model, "python-jedi", markers);
+    }, 450));
+  };
+
+  const attach = (monaco, codeEditor) => {
+    if (editor) return;
+    api = monaco;
+    editor = codeEditor;
+
+    try {
+      const url = URL.createObjectURL(new Blob([source], { type:"text/javascript" }));
+
+      try {
+        worker = new Worker(url, { type:"module", name:"python-intellisense" });
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    } catch (error) {
+      fail(error);
+      return;
+    }
+
+    worker.onmessage = event => {
+      const { type, id, result, message } = event.data;
+      if (type !== "result" && type !== "error") return;
+      const resolve = awaiting.get(id);
+      if (!resolve) return;
+      awaiting.delete(id);
+      resolve(type === "result" ? result : null);
+      if (type === "error") fail(message);
+    };
+
+    worker.onerror = event => {
+      event.preventDefault();
+      fail("Could not load the Pyodide and Jedi worker");
+    };
+
+    const kinds = monaco.languages.CompletionItemKind;
+    const mapKind = name => ({
+      class:kinds.Class, function:kinds.Function, module:kinds.Module,
+      keyword:kinds.Keyword, property:kinds.Property,
+      instance:kinds.Variable, param:kinds.Variable,
+      statement:kinds.Variable
+    })[name] ?? kinds.Text;
+
+    monaco.languages.registerCompletionItemProvider("python", {
+      triggerCharacters:[".","_"],
+      async provideCompletionItems(model, position, context, token) {
+        const data = await query("complete", model, position, token);
+        if (!data || token?.isCancellationRequested || model.isDisposed?.()) {
+          return { suggestions:[] };
+        }
+
+        const word = model.getWordUntilPosition(position);
+        const range = {
+          startLineNumber:position.lineNumber,
+          endLineNumber:position.lineNumber,
+          startColumn:word.startColumn,
+          endColumn:word.endColumn
+        };
+
+        return {
+          suggestions:(data.items || []).map(item => ({
+            label:item.label,
+            insertText:item.label,
+            kind:mapKind(item.kind),
+            range,
+            detail:item.detail,
+            documentation:item.doc || undefined
+          }))
+        };
+      }
+    });
+
+    monaco.languages.registerHoverProvider("python", {
+      async provideHover(model, position, token) {
+        const data = await query("hover", model, position, token);
+        if (!data?.items?.length || token?.isCancellationRequested) return null;
+
+        const current = model.getWordAtPosition(position);
+        const range = current
+          ? new monaco.Range(position.lineNumber, current.startColumn,
+            position.lineNumber, current.endColumn)
+          : undefined;
+
+        const fence = String.fromCharCode(96).repeat(3);
+        const contents = [];
+
+        for (const item of data.items) {
+          if (item.label) contents.push({
+            value:fence + "python\n" + item.label.replaceAll(fence, "") + "\n" + fence
+          });
+          if (item.doc) contents.push({ value:item.doc });
+        }
+
+        return { range, contents };
+      }
+    });
+
+    monaco.languages.registerSignatureHelpProvider("python", {
+      signatureHelpTriggerCharacters:["(",","],
+      signatureHelpRetriggerCharacters:[","],
+      async provideSignatureHelp(model, position, token) {
+        const data = await query("signature", model, position, token);
+        if (!data?.items?.length || token?.isCancellationRequested) return null;
+
+        return {
+          value:{
+            signatures:data.items.map(item => ({
+              label:item.label,
+              documentation:item.doc || "",
+              parameters:(item.parameters || []).map(label => ({ label }))
+            })),
+            activeSignature:0,
+            activeParameter:Math.max(0, data.items[0].active || 0)
+          },
+          dispose(){}
+        };
+      }
+    });
+
+    monaco.languages.registerDefinitionProvider("python", {
+      async provideDefinition(model, position, token) {
+        const data = await query("definition", model, position, token);
+        return data && !token?.isCancellationRequested ? getLocations(data.items) : null;
+      }
+    });
+
+    monaco.languages.registerReferenceProvider("python", {
+      async provideReferences(model, position, context, token) {
+        const data = await query("references", model, position, token);
+        return data && !token?.isCancellationRequested ? getLocations(data.items) : [];
+      }
+    });
+
+    editor.onDidChangeModelContent(() => checkSyntax(editor.getModel()));
+    editor.onDidChangeModel(() => checkSyntax(editor.getModel()));
+    checkSyntax(editor.getModel());
+  };
+
+  return { attach };
 })();
 
 const MonacoLoader = (() => {
