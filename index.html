@@ -407,6 +407,52 @@ button:focus-visible,textarea:focus-visible {
   background:var(--hover)
 }
 
+.output-stdin {
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  flex:none;
+  padding:10px 14px 12px;
+  border-top:1px solid var(--line);
+  background:var(--secondary)
+}
+
+.output-stdin[hidden] {
+  display:none
+}
+
+.output-stdin-label {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+  font-size:12px;
+  color:var(--text)
+}
+
+.output-stdin-hint {
+  color:var(--muted);
+  font-weight:400
+}
+
+.output-stdin-text {
+  box-sizing:border-box;
+  width:100%;
+  min-height:62px;
+  max-height:110px;
+  resize:vertical;
+  padding:8px 10px;
+  border:1px solid var(--line);
+  border-radius:6px;
+  background:var(--canvas);
+  color:var(--text);
+  font:13px/19px ui-monospace,SFMono-Regular,Consolas,monospace
+}
+
+.output-stdin-text:focus-visible {
+  outline:1px solid var(--focus)
+}
+
 .output-content {
   margin:0;
   padding:12px 16px;
@@ -660,11 +706,19 @@ button:focus-visible,textarea:focus-visible {
           <div class="output-head">
             <span class="output-title">Output <span id="output-state"></span></span>
             <div class="output-actions">
+              <button type="button" id="output-input-toggle" aria-expanded="false" aria-controls="output-stdin">Input</button>
               <button type="button" id="output-clear">Clear</button>
               <button type="button" id="output-close" aria-label="Close output">Close</button>
             </div>
           </div>
           <pre class="output-content" id="output-content" aria-live="polite"></pre>
+          <div class="output-stdin" id="output-stdin" hidden>
+            <label class="output-stdin-label" for="output-stdin-text">
+              <span>Program input</span>
+              <span class="output-stdin-hint">One response per line · Then Run</span>
+            </label>
+            <textarea class="output-stdin-text" id="output-stdin-text" rows="3" spellcheck="false" placeholder="Type a response for input()"></textarea>
+          </div>
         </section>
       </section>
     </div>
@@ -1324,7 +1378,10 @@ const PythonRunner = (() => {
   const pane = $("output-pane");
   const output = $("output-content");
   const state = $("output-state");
-  const workerSource = "const base = \"https://cdn.jsdelivr.net/pyodide/v314.0.8/full/\";\nlet runtime = null;\nlet busy = false;\n\nself.onmessage = async event => {\n  if (event.data.type !== \"run\" || busy) return;\n  busy = true;\n\n  try {\n    if (!runtime) {\n      self.postMessage({ type:\"state\", value:\"Loading Python runtime\" });\n      const { loadPyodide } = await import(base + \"pyodide.mjs\");\n      runtime = await loadPyodide({ indexURL:base });\n      runtime.setStdout({ batched:value => self.postMessage({ type:\"output\", value }) });\n      runtime.setStderr({ batched:value => self.postMessage({ type:\"error\", value }) });\n      runtime.setStdin({ error:true });\n      runtime.FS.mkdirTree(\"/home/python-editor\");\n      runtime.FS.chdir(\"/home/python-editor\");\n    }\n\n    const files = event.data.files;\n    const active = event.data.active;\n\n    if (!Object.hasOwn(files, active) || !/^[\\w.-]+\\.py$/.test(active)) {\n      throw new Error(\"Choose a valid Python file.\");\n    }\n\n    self.postMessage({ type:\"state\", value:\"Preparing files\" });\n\n    for (const name of runtime.FS.readdir(\"/home/python-editor\")) {\n      if (/^[\\w.-]+\\.py$/.test(name)) runtime.FS.unlink(\"/home/python-editor/\" + name);\n    }\n\n    for (const [name, content] of Object.entries(files)) {\n      if (/^[\\w.-]+\\.py$/.test(name)) {\n        runtime.FS.writeFile(\"/home/python-editor/\" + name, String(content));\n      }\n    }\n\n    for (const content of Object.values(files)) {\n      await runtime.loadPackagesFromImports(String(content));\n    }\n    runtime.runPython(\"import sys, importlib\\nsys.path.insert(0, '/home/python-editor') if '/home/python-editor' not in sys.path else None\\nimportlib.invalidate_caches()\");\n\n    for (const name of Object.keys(files)) {\n      const moduleName = name.slice(0, -3);\n      if (/^[A-Za-z_]\\w*$/.test(moduleName)) {\n        runtime.runPython(\"import sys\\nsys.modules.pop(\" + JSON.stringify(moduleName) + \", None)\");\n      }\n    }\n\n    runtime.globals.set(\"__editor_file\", \"/home/python-editor/\" + active);\n    self.postMessage({ type:\"state\", value:\"Running \" + active });\n    try {\n      const result = await runtime.runPythonAsync(\"import runpy\\nrunpy.run_path(__editor_file, run_name='__main__')\");\n      result?.destroy?.();\n    } finally {\n      runtime.globals.delete(\"__editor_file\");\n    }\n\n    self.postMessage({ type:\"done\", success:true });\n  } catch (error) {\n    self.postMessage({ type:\"error\", value:String(error?.message || error) + \"\\n\" });\n    self.postMessage({ type:\"done\", success:false });\n  } finally {\n    busy = false;\n  }\n};";
+  const inputToggle = $("output-input-toggle");
+  const stdinSection = $("output-stdin");
+  const stdinText = $("output-stdin-text");
+  const workerSource = "const base = \"https://cdn.jsdelivr.net/pyodide/v314.0.8/full/\";\nlet runtime = null;\nlet busy = false;\n\nself.onmessage = async event => {\n  if (event.data.type !== \"run\" || busy) return;\n  busy = true;\n\n  try {\n    if (!runtime) {\n      self.postMessage({ type:\"state\", value:\"Loading Python runtime\" });\n      const { loadPyodide } = await import(base + \"pyodide.mjs\");\n      runtime = await loadPyodide({ indexURL:base });\n      const stdoutDecoder = new TextDecoder();\n      const stderrDecoder = new TextDecoder();\n      runtime.setStdout({\n        write(bytes) {\n          self.postMessage({ type:\"output\", value:stdoutDecoder.decode(bytes, { stream:true }) });\n          return bytes.length;\n        }\n      });\n      runtime.setStderr({\n        write(bytes) {\n          self.postMessage({ type:\"error\", value:stderrDecoder.decode(bytes, { stream:true }) });\n          return bytes.length;\n        }\n      });\n      runtime.FS.mkdirTree(\"/home/python-editor\");\n      runtime.FS.chdir(\"/home/python-editor\");\n    }\n\n    const files = event.data.files;\n    const active = event.data.active;\n    const stdinText = String(event.data.stdin ?? \"\").replace(/\\r\\n?/g, \"\\n\");\n    const stdinLines = stdinText.length ? stdinText.split(\"\\n\") : [];\n\n    if (stdinText.endsWith(\"\\n\")) stdinLines.pop();\n\n    let stdinIndex = 0;\n    runtime.setStdin({\n      stdin:() => stdinIndex < stdinLines.length ? stdinLines[stdinIndex++] : null\n    });\n\n    if (!Object.hasOwn(files, active) || !/^[\\w.-]+\\.py$/.test(active)) {\n      throw new Error(\"Choose a valid Python file.\");\n    }\n\n    self.postMessage({ type:\"state\", value:\"Preparing files\" });\n\n    for (const name of runtime.FS.readdir(\"/home/python-editor\")) {\n      if (/^[\\w.-]+\\.py$/.test(name)) runtime.FS.unlink(\"/home/python-editor/\" + name);\n    }\n\n    for (const [name, content] of Object.entries(files)) {\n      if (/^[\\w.-]+\\.py$/.test(name)) {\n        runtime.FS.writeFile(\"/home/python-editor/\" + name, String(content));\n      }\n    }\n\n    for (const content of Object.values(files)) {\n      await runtime.loadPackagesFromImports(String(content));\n    }\n    runtime.runPython(\"import sys, importlib\\nsys.path.insert(0, '/home/python-editor') if '/home/python-editor' not in sys.path else None\\nimportlib.invalidate_caches()\");\n\n    for (const name of Object.keys(files)) {\n      const moduleName = name.slice(0, -3);\n      if (/^[A-Za-z_]\\w*$/.test(moduleName)) {\n        runtime.runPython(\"import sys\\nsys.modules.pop(\" + JSON.stringify(moduleName) + \", None)\");\n      }\n    }\n\n    runtime.globals.set(\"__editor_file\", \"/home/python-editor/\" + active);\n    self.postMessage({ type:\"state\", value:\"Running \" + active });\n    try {\n      const result = await runtime.runPythonAsync(\"import runpy\\nrunpy.run_path(__editor_file, run_name='__main__')\");\n      result?.destroy?.();\n    } finally {\n      runtime.globals.delete(\"__editor_file\");\n    }\n\n    self.postMessage({ type:\"done\", success:true });\n  } catch (error) {\n    const message = String(error?.message || error);\n\n    if (/EOFError: EOF when reading a line/.test(message)) {\n      self.postMessage({ type:\"input-needed\" });\n      self.postMessage({ type:\"done\", success:false, inputNeeded:true });\n    } else {\n      self.postMessage({ type:\"error\", value:message + \"\\n\" });\n      self.postMessage({ type:\"done\", success:false });\n    }\n  } finally {\n    busy = false;\n  }\n};";
   let worker = null;
   let running = false;
 
@@ -1350,6 +1407,14 @@ const PythonRunner = (() => {
     if (message) append(message, success ? "info" : "error");
   };
 
+  const showInput = (visible, focus = false) => {
+    stdinSection.hidden = !visible;
+    inputToggle.setAttribute("aria-expanded", String(visible));
+    if (focus) stdinText.focus();
+  };
+
+  inputToggle.onclick = () => showInput(stdinSection.hidden, !stdinSection.hidden);
+
   const disposeWorker = () => {
     worker?.terminate();
     worker = null;
@@ -1372,9 +1437,14 @@ const PythonRunner = (() => {
         append(data.value);
       } else if (data.type === "error") {
         append(data.value, "error");
+      } else if (data.type === "input-needed") {
+        append("\nInput required. Add a response in Program input, then select Run again.\n", "info");
+        showInput(true, true);
+        state.textContent = "· Input required";
       } else if (data.type === "done") {
         if (data.success && !output.textContent) append("Program finished with no output.\n", "info");
-        end(data.success);
+        setRunning(false);
+        if (!data.inputNeeded) state.textContent = data.success ? "· Finished" : "· Error";
       }
     };
 
@@ -1396,7 +1466,7 @@ const PythonRunner = (() => {
 
     try {
       if (!worker) initializeWorker();
-      worker.postMessage({ type:"run", ...Workspace.snapshot() });
+      worker.postMessage({ type:"run", ...Workspace.snapshot(), stdin:stdinText.value });
     } catch (error) {
       append(String(error.message || error) + "\n", "error");
       disposeWorker();
