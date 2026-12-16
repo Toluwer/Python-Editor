@@ -61,7 +61,7 @@ button:focus-visible,textarea:focus-visible {
   max-width:48px
 }
 
-.sidebar.collapsed .side-title,.sidebar.collapsed #add,.sidebar.collapsed .files {
+.sidebar.collapsed .side-title,.sidebar.collapsed #add,.sidebar.collapsed #import-python,.sidebar.collapsed .files {
   display:none
 }
 
@@ -149,6 +149,12 @@ button:focus-visible,textarea:focus-visible {
 
 .file-row.active,.file-row.active:hover {
   background:var(--selected)
+}
+
+.files.drag-over {
+  background:var(--selected);
+  outline:1px dashed var(--focus);
+  outline-offset:-6px
 }
 
 .file {
@@ -641,6 +647,11 @@ button:focus-visible,textarea:focus-visible {
             </svg>
           </button>
           <span class="side-title">Files</span>
+          <button class="icon" id="import-python" aria-label="Import Python files" title="Import Python files">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 16V3m0 0L7 8m5-5l5 5M4 15v5h16v-5"/>
+            </svg>
+          </button>
           <button class="icon" id="add" aria-label="New Python file">＋</button>
         </div>
         <div class="files" id="files"></div>
@@ -678,6 +689,7 @@ button:focus-visible,textarea:focus-visible {
       <span id="position">Ln 1, Col 1</span>
     </footer>
   </div>
+  <input id="import-python-files" type="file" accept=".py,text/x-python" multiple hidden>
   <dialog class="editor-dialog" id="editor-dialog" aria-labelledby="dialog-title">
     <form class="dialog-form" id="dialog-form" method="dialog">
       <h2 class="dialog-title" id="dialog-title"></h2>
@@ -1047,6 +1059,103 @@ const Workspace = (() => {
   };
 
   const validName = name => /^[\w.-]+\.py$/.test(name);
+  const MAX_FILE_BYTES = 2 * 1024 * 1024;
+  const MAX_FILES = 100;
+
+  const notify = message => {
+    $("state").textContent = message;
+  };
+
+  const downloadFile = name => {
+    if (!Object.hasOwn(state.files, name)) return;
+
+    const contents = models.get(name)?.getValue() ?? state.files[name];
+    const blob = new Blob([contents], { type:"text/x-python;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.download = name;
+    anchor.href = url;
+    anchor.hidden = true;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    notify("Downloaded " + name);
+  };
+
+  const availableName = name => {
+    if (!Object.hasOwn(state.files, name)) return name;
+    const stem = name.slice(0, -3);
+    let suffix = 2;
+    let next;
+
+    do {
+      next = stem + "-" + suffix++ + ".py";
+    } while (Object.hasOwn(state.files, next));
+
+    return next;
+  };
+
+  const importFiles = async selected => {
+    const candidates = Array.from(selected ?? []);
+    if (!candidates.length) return;
+
+    let imported = 0;
+    let skipped = 0;
+    let first = null;
+
+    for (const file of candidates) {
+      if (!validName(file.name) || file.size > MAX_FILE_BYTES
+          || Object.keys(state.files).length >= MAX_FILES) {
+        skipped++;
+        continue;
+      }
+
+      try {
+        const contents = await file.text();
+        const name = availableName(file.name);
+        state.files[name] = contents;
+        if (!first) first = name;
+        imported++;
+      } catch {
+        skipped++;
+      }
+    }
+
+    if (first) {
+      open(first);
+      focus();
+    }
+
+    const summary = "Imported " + imported + " file" + (imported === 1 ? "" : "s");
+    notify(skipped ? summary + ", skipped " + skipped : summary);
+  };
+
+  const importPicker = $("import-python-files");
+  const openImportPicker = () => {
+    importPicker.value = "";
+    importPicker.click();
+  };
+
+  importPicker.addEventListener("change", () => importFiles(importPicker.files));
+  $("import-python").onclick = openImportPicker;
+
+  files.addEventListener("dragover", event => {
+    if (!event.dataTransfer?.types?.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    files.classList.add("drag-over");
+  });
+
+  files.addEventListener("dragleave", event => {
+    if (!files.contains(event.relatedTarget)) files.classList.remove("drag-over");
+  });
+
+  files.addEventListener("drop", event => {
+    event.preventDefault();
+    files.classList.remove("drag-over");
+    importFiles(event.dataTransfer?.files);
+  });
 
   const nameError = (name, current = null) => {
     if (!name) return "Enter a filename.";
@@ -1124,6 +1233,7 @@ const Workspace = (() => {
     { separator:true },
     { label:"Rename", run:() => renameFile(name) },
     { label:"Duplicate", run:() => duplicateFile(name) },
+    { label:"Download file", run:() => downloadFile(name) },
     { separator:true },
     {
       label:"Delete file",
@@ -1147,6 +1257,7 @@ const Workspace = (() => {
     { separator:true },
     { label:"Rename", run:() => renameFile(name) },
     { label:"Duplicate", run:() => duplicateFile(name) },
+    { label:"Download file", run:() => downloadFile(name) },
     { separator:true },
     {
       label:"Delete file",
@@ -1160,7 +1271,10 @@ const Workspace = (() => {
   files.addEventListener("contextmenu", event => {
     if (event.target.closest(".file-row")) return;
     event.preventDefault();
-    ContextMenu.show([{ label:"New Python file", run:newFile }], event.clientX, event.clientY, files);
+    ContextMenu.show([
+      { label:"New Python file", run:newFile },
+      { label:"Import Python files", run:openImportPicker }
+    ], event.clientX, event.clientY, files);
   });
 
   const mount = monaco => {
