@@ -410,6 +410,101 @@ button:focus-visible,textarea:focus-visible {
   background:var(--line)
 }
 
+.editor-dialog {
+  width:min(420px,calc(100vw - 28px));
+  max-height:calc(100dvh - 32px);
+  padding:0;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:var(--floating);
+  color:var(--text);
+  box-shadow:0 24px 70px #0009
+}
+
+.editor-dialog::backdrop {
+  background:#0009
+}
+
+.dialog-form {
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+  padding:22px
+}
+
+.dialog-title {
+  margin:0;
+  font-size:17px;
+  font-weight:600
+}
+
+.dialog-description {
+  margin:0;
+  color:var(--sub);
+  font-size:13px
+}
+
+.dialog-description[hidden],.dialog-field[hidden],.dialog-error[hidden] {
+  display:none
+}
+
+.dialog-field {
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  color:var(--sub);
+  font-size:13px
+}
+
+.dialog-input {
+  width:100%;
+  min-height:40px;
+  padding:8px 10px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  outline:none;
+  color:var(--text);
+  background:var(--canvas)
+}
+
+.dialog-input:focus {
+  border-color:var(--focus)
+}
+
+.dialog-error {
+  margin:0;
+  color:#f0a5a5;
+  font-size:12px
+}
+
+.dialog-actions {
+  display:flex;
+  justify-content:flex-end;
+  gap:8px;
+  margin-top:4px
+}
+
+.dialog-button {
+  padding:8px 13px;
+  border-radius:7px;
+  background:var(--hover);
+  font-size:13px
+}
+
+.dialog-button.primary {
+  background:#d3dae4;
+  color:#171717
+}
+
+.dialog-button.danger {
+  background:#8e3e3e;
+  color:#fff
+}
+
+.dialog-button:hover {
+  filter:brightness(1.1)
+}
+
 .status {
   height:28px;
   flex:none;
@@ -510,6 +605,20 @@ button:focus-visible,textarea:focus-visible {
       <span id="position">Ln 1, Col 1 · Python</span>
     </footer>
   </div>
+  <dialog class="editor-dialog" id="editor-dialog" aria-labelledby="dialog-title">
+    <form class="dialog-form" id="dialog-form" method="dialog">
+      <h2 class="dialog-title" id="dialog-title"></h2>
+      <p class="dialog-description" id="dialog-description" hidden></p>
+      <label class="dialog-field" id="dialog-field">Filename
+        <input class="dialog-input" id="dialog-input" autocomplete="off" maxlength="120">
+      </label>
+      <p class="dialog-error" id="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="dialog-button" id="dialog-cancel">Cancel</button>
+        <button type="submit" class="dialog-button primary" id="dialog-submit">Save</button>
+      </div>
+    </form>
+  </dialog>
   <div class="context-menu" id="context-menu" role="menu" aria-label="File actions" hidden></div>
   <script>
 "use strict";
@@ -541,6 +650,89 @@ const Store = (() => {
   };
 
   return { get: () => data, save };
+})();
+
+const Dialog = (() => {
+  const $ = id => document.getElementById(id);
+  const modal = $("editor-dialog");
+  const form = $("dialog-form");
+  const title = $("dialog-title");
+  const description = $("dialog-description");
+  const field = $("dialog-field");
+  const input = $("dialog-input");
+  const error = $("dialog-error");
+  const submit = $("dialog-submit");
+  const cancel = $("dialog-cancel");
+  let pending = null;
+  let mode = "";
+  let validate = () => null;
+
+  const finish = value => {
+    if (!pending) return;
+    const done = pending;
+    pending = null;
+    modal.close();
+    done(value);
+  };
+
+  const show = options => new Promise(resolve => {
+    if (pending) {
+      resolve(null);
+      return;
+    }
+
+    pending = resolve;
+    mode = options.mode;
+    validate = options.validate || (() => null);
+    title.textContent = options.title;
+    description.textContent = options.message || "";
+    description.hidden = !options.message;
+    field.hidden = mode !== "input";
+    error.textContent = "";
+    error.hidden = true;
+    input.value = options.value || "";
+    submit.textContent = options.action || "Save";
+    submit.classList.toggle("danger", Boolean(options.danger));
+    submit.classList.toggle("primary", !options.danger);
+    modal.showModal();
+
+    if (mode === "input") {
+      input.focus();
+      input.select();
+    } else {
+      submit.focus();
+    }
+  });
+
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+
+    if (mode === "input") {
+      const value = input.value.trim();
+      const issue = validate(value);
+      if (issue) {
+        error.textContent = issue;
+        error.hidden = false;
+        input.focus();
+        return;
+      }
+      finish(value);
+      return;
+    }
+
+    finish(true);
+  });
+
+  cancel.onclick = () => finish(null);
+  modal.addEventListener("cancel", event => {
+    event.preventDefault();
+    finish(null);
+  });
+
+  return {
+    filename:(title, value, validate) => show({ mode:"input", title, value, validate, action:"Save" }),
+    confirm:(title, message) => show({ mode:"confirm", title, message, action:"Delete", danger:true })
+  };
 })();
 
 const ContextMenu = (() => {
@@ -873,22 +1065,16 @@ const Workspace = (() => {
 
   const validName = name => /^[\w.-]+\.py$/.test(name);
 
-  const newFile = () => {
-    let name = prompt("New Python filename");
+  const nameError = (name, current = null) => {
+    if (!name) return "Enter a filename.";
+    if (!validName(name)) return "Use a .py filename without spaces or paths.";
+    if (Object.hasOwn(state.files, name) && name !== current) return "That filename already exists.";
+    return null;
+  };
+
+  const newFile = async () => {
+    const name = await Dialog.filename("New Python file", "", value => nameError(value));
     if (name === null) return;
-
-    name = name.trim();
-    if (!name) return;
-
-    if (!validName(name)) {
-      alert("Use a filename ending in .py, without spaces or paths.");
-      return;
-    }
-
-    if (name in state.files) {
-      open(name);
-      return;
-    }
 
     state.files[name] = "";
     open(name);
@@ -903,22 +1089,9 @@ const Workspace = (() => {
     render();
   };
 
-  const renameFile = name => {
-    const answer = prompt("Rename Python file", name);
-    if (answer === null) return;
-
-    const next = answer.trim();
-    if (next === name) return;
-
-    if (!validName(next)) {
-      alert("Use a filename ending in .py, without spaces or paths.");
-      return;
-    }
-
-    if (Object.hasOwn(state.files, next)) {
-      alert("A file with that name already exists.");
-      return;
-    }
+  const renameFile = async name => {
+    const next = await Dialog.filename("Rename file", name, value => nameError(value, name));
+    if (next === null || next === name) return;
 
     state.files[next] = state.files[name];
     delete state.files[name];
@@ -940,9 +1113,10 @@ const Workspace = (() => {
     open(next);
   };
 
-  const deleteFile = name => {
+  const deleteFile = async name => {
     if (Object.keys(state.files).length <= 1) return;
-    if (!confirm('Delete "' + name + '"? Its locally saved content will be removed.')) return;
+    const accepted = await Dialog.confirm("Delete " + name + "?", "Its locally saved content will be permanently removed.");
+    if (!accepted) return;
 
     delete state.files[name];
     state.open = state.open.filter(item => item !== name);
