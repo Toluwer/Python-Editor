@@ -118,7 +118,9 @@ button:focus-visible,textarea:focus-visible {
 }
 
 .sidehead {
-  height:44px;
+  height:40px;
+  flex:none;
+  border-bottom:1px solid var(--line);
   gap:8px;
   display:flex;
   align-items:center;
@@ -176,20 +178,7 @@ button:focus-visible,textarea:focus-visible {
   flex:none;
   min-width:0;
   background:var(--secondary);
-  position:relative;
-  overflow:visible
-}
-
-.tab-strip::after {
-  content:"";
-  position:absolute;
-  left:-48px;
-  right:0;
-  bottom:0;
-  height:1px;
-  background:var(--line);
-  pointer-events:none;
-  z-index:2
+  border-bottom:1px solid var(--line)
 }
 
 .tabs {
