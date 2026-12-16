@@ -407,51 +407,10 @@ button:focus-visible,textarea:focus-visible {
   background:var(--hover)
 }
 
-.output-stdin {
-  display:flex;
-  flex-direction:column;
-  gap:7px;
-  flex:none;
-  padding:10px 14px 12px;
-  border-top:1px solid var(--line);
-  background:var(--secondary)
-}
-
-.output-stdin[hidden] {
-  display:none
-}
-
-.output-stdin-label {
-  display:flex;
-  justify-content:space-between;
-  align-items:center;
-  gap:10px;
-  font-size:12px;
-  color:var(--text)
-}
-
-.output-stdin-hint {
-  color:var(--muted);
-  font-weight:400
-}
-
-.output-stdin-text {
-  box-sizing:border-box;
-  width:100%;
-  min-height:62px;
-  max-height:110px;
-  resize:vertical;
-  padding:8px 10px;
-  border:1px solid var(--line);
-  border-radius:6px;
-  background:var(--canvas);
-  color:var(--text);
-  font:13px/19px ui-monospace,SFMono-Regular,Consolas,monospace
-}
-
-.output-stdin-text:focus-visible {
-  outline:1px solid var(--focus)
-}
+.terminal-entry{display:inline-flex;vertical-align:baseline;min-width:150px;max-width:100%;align-items:baseline}
+.terminal-entry input{width:230px;min-width:100px;max-width:100%;padding:0 2px;border:0;border-bottom:1px solid var(--focus);border-radius:0;outline:0;background:transparent;color:var(--text);caret-color:var(--text);font:inherit}
+.terminal-entry input:focus-visible{outline:none}
+.output-actions button:disabled{opacity:.4;cursor:default}
 
 .output-content {
   margin:0;
@@ -706,25 +665,17 @@ button:focus-visible,textarea:focus-visible {
           <div class="output-head">
             <span class="output-title">Output <span id="output-state"></span></span>
             <div class="output-actions">
-              <button type="button" id="output-input-toggle" aria-expanded="false" aria-controls="output-stdin">Input</button>
               <button type="button" id="output-clear">Clear</button>
               <button type="button" id="output-close" aria-label="Close output">Close</button>
             </div>
           </div>
-          <pre class="output-content" id="output-content" aria-live="polite"></pre>
-          <div class="output-stdin" id="output-stdin" hidden>
-            <label class="output-stdin-label" for="output-stdin-text">
-              <span>Program input</span>
-              <span class="output-stdin-hint">One response per line · Then Run</span>
-            </label>
-            <textarea class="output-stdin-text" id="output-stdin-text" rows="3" spellcheck="false" placeholder="Type a response for input()"></textarea>
-          </div>
+          <div class="output-content" id="output-content" role="log" aria-label="Python console" aria-live="polite"></div>
         </section>
       </section>
     </div>
     <footer class="status">
       <span id="state">Saved locally</span>
-      <span id="position">Ln 1, Col 1 · Python</span>
+      <span id="position">Ln 1, Col 1</span>
     </footer>
   </div>
   <dialog class="editor-dialog" id="editor-dialog" aria-labelledby="dialog-title">
@@ -767,7 +718,7 @@ const Store = (() => {
     try {
       localStorage.setItem(key, JSON.stringify(data));
     } catch {
-      document.getElementById("state").textContent = "Storage unavailable · Changes not persisted";
+      document.getElementById("state").textContent = "Storage unavailable. Changes not persisted.";
     }
   };
 
@@ -962,7 +913,7 @@ const Workspace = (() => {
   const position = () => {
     const cursor = editor?.getPosition();
     $("position").textContent = "Ln " + (cursor?.lineNumber ?? 1)
-      + ", Col " + (cursor?.column ?? 1) + " · Python";
+      + ", Col " + (cursor?.column ?? 1);
   };
 
   const getModel = name => {
@@ -1028,7 +979,7 @@ const Workspace = (() => {
 
       const more = document.createElement("button");
       more.className = "file-menu";
-      more.textContent = "···";
+      more.textContent = "…";
       more.title = "File actions";
       more.setAttribute("aria-label", "Actions for " + name);
       more.setAttribute("aria-haspopup", "menu");
@@ -1320,7 +1271,7 @@ const MonacoLoader = (() => {
     loading = false;
     label.textContent = "Monaco Editor could not load. Check your network or content filter.";
     retry.hidden = false;
-    document.getElementById("state").textContent = "Monaco unavailable · Files remain saved locally";
+    document.getElementById("state").textContent = "Monaco unavailable. Files remain saved locally.";
     if (error) console.error("Monaco initialization failed:", error);
   };
 
@@ -1377,19 +1328,17 @@ const PythonRunner = (() => {
   const stop = $("stop");
   const pane = $("output-pane");
   const output = $("output-content");
-  const state = $("output-state");
-  const inputToggle = $("output-input-toggle");
-  const stdinSection = $("output-stdin");
-  const stdinText = $("output-stdin-text");
-  const workerSource = "const base = \"https://cdn.jsdelivr.net/pyodide/v314.0.8/full/\";\nlet runtime = null;\nlet busy = false;\n\nself.onmessage = async event => {\n  if (event.data.type !== \"run\" || busy) return;\n  busy = true;\n\n  try {\n    if (!runtime) {\n      self.postMessage({ type:\"state\", value:\"Loading Python runtime\" });\n      const { loadPyodide } = await import(base + \"pyodide.mjs\");\n      runtime = await loadPyodide({ indexURL:base });\n      const stdoutDecoder = new TextDecoder();\n      const stderrDecoder = new TextDecoder();\n      runtime.setStdout({\n        write(bytes) {\n          self.postMessage({ type:\"output\", value:stdoutDecoder.decode(bytes, { stream:true }) });\n          return bytes.length;\n        }\n      });\n      runtime.setStderr({\n        write(bytes) {\n          self.postMessage({ type:\"error\", value:stderrDecoder.decode(bytes, { stream:true }) });\n          return bytes.length;\n        }\n      });\n      runtime.FS.mkdirTree(\"/home/python-editor\");\n      runtime.FS.chdir(\"/home/python-editor\");\n    }\n\n    const files = event.data.files;\n    const active = event.data.active;\n    const stdinText = String(event.data.stdin ?? \"\").replace(/\\r\\n?/g, \"\\n\");\n    const stdinLines = stdinText.length ? stdinText.split(\"\\n\") : [];\n\n    if (stdinText.endsWith(\"\\n\")) stdinLines.pop();\n\n    let stdinIndex = 0;\n    runtime.setStdin({\n      stdin:() => stdinIndex < stdinLines.length ? stdinLines[stdinIndex++] : null\n    });\n\n    if (!Object.hasOwn(files, active) || !/^[\\w.-]+\\.py$/.test(active)) {\n      throw new Error(\"Choose a valid Python file.\");\n    }\n\n    self.postMessage({ type:\"state\", value:\"Preparing files\" });\n\n    for (const name of runtime.FS.readdir(\"/home/python-editor\")) {\n      if (/^[\\w.-]+\\.py$/.test(name)) runtime.FS.unlink(\"/home/python-editor/\" + name);\n    }\n\n    for (const [name, content] of Object.entries(files)) {\n      if (/^[\\w.-]+\\.py$/.test(name)) {\n        runtime.FS.writeFile(\"/home/python-editor/\" + name, String(content));\n      }\n    }\n\n    for (const content of Object.values(files)) {\n      await runtime.loadPackagesFromImports(String(content));\n    }\n    runtime.runPython(\"import sys, importlib\\nsys.path.insert(0, '/home/python-editor') if '/home/python-editor' not in sys.path else None\\nimportlib.invalidate_caches()\");\n\n    for (const name of Object.keys(files)) {\n      const moduleName = name.slice(0, -3);\n      if (/^[A-Za-z_]\\w*$/.test(moduleName)) {\n        runtime.runPython(\"import sys\\nsys.modules.pop(\" + JSON.stringify(moduleName) + \", None)\");\n      }\n    }\n\n    runtime.globals.set(\"__editor_file\", \"/home/python-editor/\" + active);\n    self.postMessage({ type:\"state\", value:\"Running \" + active });\n    try {\n      const result = await runtime.runPythonAsync(\"import runpy\\nrunpy.run_path(__editor_file, run_name='__main__')\");\n      result?.destroy?.();\n    } finally {\n      runtime.globals.delete(\"__editor_file\");\n    }\n\n    self.postMessage({ type:\"done\", success:true });\n  } catch (error) {\n    const message = String(error?.message || error);\n\n    if (/EOFError: EOF when reading a line/.test(message)) {\n      self.postMessage({ type:\"input-needed\" });\n      self.postMessage({ type:\"done\", success:false, inputNeeded:true });\n    } else {\n      self.postMessage({ type:\"error\", value:message + \"\\n\" });\n      self.postMessage({ type:\"done\", success:false });\n    }\n  } finally {\n    busy = false;\n  }\n};";
+  const status = $("output-state");
+  const close = $("output-close");
+  const workerSource = "const base = \"https://cdn.jsdelivr.net/pyodide/v314.0.8/full/\";\nlet runtime = null;\nlet busy = false;\nlet pendingInput = null;\n\nconst requestInput = () => new Promise(resolve => {\n  pendingInput = resolve;\n  self.postMessage({ type:\"input-request\" });\n});\n\nself.onmessage = async event => {\n  if (event.data.type === \"input-response\") {\n    if (!pendingInput) return;\n    const resolve = pendingInput;\n    pendingInput = null;\n    resolve(String(event.data.value ?? \"\"));\n    return;\n  }\n\n  if (event.data.type !== \"run\" || busy) return;\n  busy = true;\n\n  try {\n    if (!runtime) {\n      self.postMessage({ type:\"state\", value:\"Loading Python runtime\" });\n      const { loadPyodide } = await import(base + \"pyodide.mjs\");\n      runtime = await loadPyodide({ indexURL:base });\n      const stdoutDecoder = new TextDecoder();\n      const stderrDecoder = new TextDecoder();\n      runtime.setStdout({\n        write(bytes) {\n          self.postMessage({ type:\"output\", value:stdoutDecoder.decode(bytes, { stream:true }) });\n          return bytes.length;\n        }\n      });\n      runtime.setStderr({\n        write(bytes) {\n          self.postMessage({ type:\"error\", value:stderrDecoder.decode(bytes, { stream:true }) });\n          return bytes.length;\n        }\n      });\n      runtime.setStdin({ error:true });\n      runtime.FS.mkdirTree(\"/home/python-editor\");\n      runtime.FS.chdir(\"/home/python-editor\");\n    }\n\n    const files = event.data.files;\n    const active = event.data.active;\n    if (!Object.hasOwn(files, active) || !/^[\\w.-]+\\.py$/.test(active)) {\n      throw new Error(\"Choose a valid Python file.\");\n    }\n\n    self.postMessage({ type:\"state\", value:\"Preparing files\" });\n\n    for (const name of runtime.FS.readdir(\"/home/python-editor\")) {\n      if (/^[\\w.-]+\\.py$/.test(name)) runtime.FS.unlink(\"/home/python-editor/\" + name);\n    }\n\n    for (const [name, content] of Object.entries(files)) {\n      if (/^[\\w.-]+\\.py$/.test(name)) {\n        runtime.FS.writeFile(\"/home/python-editor/\" + name, String(content));\n      }\n    }\n\n    for (const content of Object.values(files)) {\n      await runtime.loadPackagesFromImports(String(content));\n    }\n    runtime.runPython(\"import sys, importlib\\nsys.path.insert(0, '/home/python-editor') if '/home/python-editor' not in sys.path else None\\nimportlib.invalidate_caches()\");\n\n    for (const name of Object.keys(files)) {\n      const moduleName = name.slice(0, -3);\n      if (/^[A-Za-z_]\\w*$/.test(moduleName)) {\n        runtime.runPython(\"import sys\\nsys.modules.pop(\" + JSON.stringify(moduleName) + \", None)\");\n      }\n    }\n\n    runtime.globals.set(\"__editor_file\", \"/home/python-editor/\" + active);\n    runtime.globals.set(\"__editor_request_input\", requestInput);\n    runtime.runPython(\"import builtins\\nfrom pyodide.ffi import run_sync, can_run_sync\\nasync def __editor_wait_for_input():\\n    return await __editor_request_input()\\ndef __editor_live_input(prompt=''):\\n    if prompt: print(prompt, end='', flush=True)\\n    if not can_run_sync(): raise RuntimeError('Interactive input requires a JSPI-compatible browser (Chrome 137 or newer).')\\n    return str(run_sync(__editor_wait_for_input()))\\nbuiltins.input = __editor_live_input\");\n    self.postMessage({ type:\"state\", value:\"Running \" + active });\n    try {\n      const result = await runtime.runPythonAsync(\"import runpy\\nrunpy.run_path(__editor_file, run_name='__main__')\");\n      result?.destroy?.();\n    } finally {\n      runtime.globals.delete(\"__editor_file\");\n      runtime.globals.delete(\"__editor_request_input\");\n    }\n\n    self.postMessage({ type:\"done\", success:true });\n  } catch (error) {\n    const message = String(error?.message || error);\n\n    self.postMessage({ type:\"error\", value:message + \"\\n\" });\n    self.postMessage({ type:\"done\", success:false });\n  } finally {\n    pendingInput = null;\n    busy = false;\n  }\n};";
   let worker = null;
   let running = false;
+  let pendingForm = null;
 
-  const append = (value, type = "") => {
+  const append = (value, kind = "") => {
     if (!value) return;
-
     const span = document.createElement("span");
-    span.className = type ? "output-" + type : "";
+    span.className = kind ? "output-" + kind : "";
     span.textContent = String(value);
     output.append(span);
     output.scrollTop = output.scrollHeight;
@@ -1399,25 +1348,59 @@ const PythonRunner = (() => {
     running = value;
     run.disabled = value;
     stop.hidden = !value;
+    close.disabled = value;
+  };
+
+  const removeInput = () => {
+    if (!pendingForm) return;
+    pendingForm.replaceWith(document.createTextNode("\n"));
+    pendingForm = null;
   };
 
   const end = (success, message = "", stopped = false) => {
+    removeInput();
     setRunning(false);
-    state.textContent = success ? "· Finished" : stopped ? "· Stopped" : "· Error";
+    status.textContent = success ? "Finished" : stopped ? "Stopped" : "Error";
     if (message) append(message, success ? "info" : "error");
   };
-
-  const showInput = (visible, focus = false) => {
-    stdinSection.hidden = !visible;
-    inputToggle.setAttribute("aria-expanded", String(visible));
-    if (focus) stdinText.focus();
-  };
-
-  inputToggle.onclick = () => showInput(stdinSection.hidden, !stdinSection.hidden);
 
   const disposeWorker = () => {
     worker?.terminate();
     worker = null;
+  };
+
+  const requestInput = () => {
+    if (!running || pendingForm || !worker) return;
+    pane.hidden = false;
+    status.textContent = "Waiting for input";
+
+    const form = document.createElement("form");
+    form.className = "terminal-entry";
+    form.setAttribute("aria-label", "Python input");
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.setAttribute("aria-label", "Type Python input and press Enter");
+    form.append(input);
+
+    pendingForm = form;
+    output.append(form);
+    output.scrollTop = output.scrollHeight;
+
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (pendingForm !== form || !worker || !running) return;
+      const answer = input.value;
+      form.replaceWith(document.createTextNode(answer + "\n"));
+      pendingForm = null;
+      status.textContent = "Running";
+      output.scrollTop = output.scrollHeight;
+      worker.postMessage({ type:"input-response", value:answer });
+    };
+
+    input.focus();
   };
 
   const initializeWorker = () => {
@@ -1430,27 +1413,19 @@ const PythonRunner = (() => {
 
     worker.onmessage = event => {
       const data = event.data;
-
-      if (data.type === "state") {
-        state.textContent = "· " + data.value;
-      } else if (data.type === "output") {
-        append(data.value);
-      } else if (data.type === "error") {
-        append(data.value, "error");
-      } else if (data.type === "input-needed") {
-        append("\nInput required. Add a response in Program input, then select Run again.\n", "info");
-        showInput(true, true);
-        state.textContent = "· Input required";
-      } else if (data.type === "done") {
+      if (data.type === "state") status.textContent = data.value;
+      else if (data.type === "output") append(data.value);
+      else if (data.type === "error") append(data.value, "error");
+      else if (data.type === "input-request") requestInput();
+      else if (data.type === "done") {
         if (data.success && !output.textContent) append("Program finished with no output.\n", "info");
-        setRunning(false);
-        if (!data.inputNeeded) state.textContent = data.success ? "· Finished" : "· Error";
+        end(data.success);
       }
     };
 
     worker.onerror = event => {
       event.preventDefault();
-      append("Python could not start. Check that the browser can access the Pyodide CDN.\n", "error");
+      append("Python could not start. Check the browser console and Pyodide connection.\n", "error");
       disposeWorker();
       end(false);
     };
@@ -1458,15 +1433,14 @@ const PythonRunner = (() => {
 
   run.onclick = () => {
     if (running) return;
-
     pane.hidden = false;
     output.replaceChildren();
-    state.textContent = "· Starting";
+    pendingForm = null;
+    status.textContent = "Starting";
     setRunning(true);
-
     try {
       if (!worker) initializeWorker();
-      worker.postMessage({ type:"run", ...Workspace.snapshot(), stdin:stdinText.value });
+      worker.postMessage({ type:"run", ...Workspace.snapshot() });
     } catch (error) {
       append(String(error.message || error) + "\n", "error");
       disposeWorker();
@@ -1480,8 +1454,11 @@ const PythonRunner = (() => {
     end(false, "Execution stopped.\n", true);
   };
 
-  $("output-clear").onclick = () => output.replaceChildren();
-  $("output-close").onclick = () => { pane.hidden = true; };
+  $("output-clear").onclick = () => {
+    if (pendingForm) output.replaceChildren(pendingForm);
+    else output.replaceChildren();
+  };
+  close.onclick = () => { if (!running) pane.hidden = true; };
   return { run:() => run.click() };
 })();
 
