@@ -157,9 +157,23 @@ button:focus-visible,textarea:focus-visible {
 }
 
 .handle {
-  width:4px;
+  width:8px;
+  margin:0 -4px;
+  position:relative;
+  z-index:2;
   cursor:col-resize;
   flex:none
+}
+
+.handle::after {
+  content:"";
+  position:absolute;
+  top:39px;
+  left:0;
+  right:0;
+  height:1px;
+  background:var(--line);
+  pointer-events:none
 }
 
 .handle:hover,.handle:active {
