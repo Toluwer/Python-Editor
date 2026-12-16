@@ -95,7 +95,7 @@ button:focus-visible,textarea:focus-visible {
   font-size:18px
 }
 
-.icon:hover,.tab:hover,.file:hover {
+.icon:hover,.tab:hover,.file-row:hover {
   background:var(--hover)
 }
 
@@ -140,14 +140,22 @@ button:focus-visible,textarea:focus-visible {
   min-height:0
 }
 
-.file {
+.file-row {
   display:flex;
   align-items:center;
-  gap:8px;
-  width:100%;
+  min-width:0;
+  border-radius:7px
+}
+
+.file-row.active,.file-row.active:hover {
+  background:var(--selected)
+}
+
+.file {
+  flex:1;
+  min-width:0;
   min-height:34px;
   padding:6px 10px;
-  border-radius:7px;
   text-align:left;
   font-size:13px;
   overflow:hidden;
@@ -155,8 +163,24 @@ button:focus-visible,textarea:focus-visible {
   white-space:nowrap
 }
 
-.file.active {
-  background:var(--selected)
+.file-menu {
+  flex:none;
+  width:28px;
+  height:28px;
+  margin-right:3px;
+  border-radius:5px;
+  color:var(--sub);
+  font-size:18px;
+  opacity:0
+}
+
+.file-row:hover .file-menu,.file-row:focus-within .file-menu {
+  opacity:1
+}
+
+.file-menu:hover {
+  background:var(--hover);
+  color:var(--text)
 }
 
 .handle {
@@ -286,6 +310,50 @@ button:focus-visible,textarea:focus-visible {
   outline:none
 }
 
+.context-menu {
+  position:fixed;
+  z-index:20;
+  min-width:184px;
+  padding:5px;
+  border:1px solid var(--line);
+  border-radius:9px;
+  background:var(--floating);
+  box-shadow:0 12px 30px rgba(0,0,0,.35);
+  font-size:13px
+}
+
+.context-menu[hidden] {
+  display:none
+}
+
+.context-item {
+  display:block;
+  width:100%;
+  padding:8px 11px;
+  border-radius:5px;
+  text-align:left;
+  white-space:nowrap
+}
+
+.context-item:hover,.context-item:focus-visible {
+  background:var(--hover)
+}
+
+.context-item.danger {
+  color:#f1a9a9
+}
+
+.context-item:disabled {
+  opacity:.4;
+  cursor:default
+}
+
+.context-separator {
+  height:1px;
+  margin:5px 6px;
+  background:var(--line)
+}
+
 .status {
   height:28px;
   flex:none;
@@ -324,6 +392,12 @@ button:focus-visible,textarea:focus-visible {
 
   .file {
     min-height:44px
+  }
+
+  .file-menu {
+    opacity:1;
+    width:40px;
+    height:40px
   }
 
   .icon {
@@ -377,6 +451,7 @@ button:focus-visible,textarea:focus-visible {
       <span id="position">Ln 1, Col 1 · Python</span>
     </footer>
   </div>
+  <div class="context-menu" id="context-menu" role="menu" aria-label="File actions" hidden></div>
   <script>
 "use strict";
 
@@ -407,6 +482,91 @@ const Store = (() => {
   };
 
   return { get: () => data, save };
+})();
+
+const ContextMenu = (() => {
+  const menu = document.getElementById("context-menu");
+  let origin = null;
+
+  const hide = (restoreFocus = false) => {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    menu.replaceChildren();
+    if (restoreFocus && origin?.isConnected) origin.focus();
+    origin = null;
+  };
+
+  const show = (items, x, y, trigger) => {
+    hide();
+    origin = trigger;
+
+    for (const action of items) {
+      if (action.separator) {
+        const line = document.createElement("div");
+        line.className = "context-separator";
+        line.setAttribute("role", "separator");
+        menu.append(line);
+        continue;
+      }
+
+      const button = document.createElement("button");
+      button.className = "context-item" + (action.danger ? " danger" : "");
+      button.textContent = action.label;
+      button.setAttribute("role", "menuitem");
+      button.disabled = Boolean(action.disabled);
+      button.onclick = () => {
+        hide();
+        action.run();
+      };
+      menu.append(button);
+    }
+
+    menu.style.left = "0px";
+    menu.style.top = "0px";
+    menu.hidden = false;
+
+    const rect = menu.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(x, innerWidth - rect.width - 8)) + "px";
+    menu.style.top = Math.max(8, Math.min(y, innerHeight - rect.height - 8)) + "px";
+    menu.querySelector("button:not(:disabled)")?.focus({ preventScroll:true });
+  };
+
+  document.addEventListener("pointerdown", event => {
+    if (!menu.hidden && !menu.contains(event.target)) hide();
+  });
+
+  document.addEventListener("keydown", event => {
+    if (menu.hidden) return;
+
+    if (event.key === "Escape") {
+      event.preventDefault();
+      hide(true);
+      return;
+    }
+
+    if (event.key === "Tab") {
+      hide();
+      return;
+    }
+
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+
+    const items = Array.from(menu.querySelectorAll("button:not(:disabled)"));
+    if (!items.length) return;
+    event.preventDefault();
+
+    const current = items.indexOf(document.activeElement);
+    let next;
+
+    if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = items.length - 1;
+    else if (event.key === "ArrowDown") next = (current + 1) % items.length;
+    else next = (current - 1 + items.length) % items.length;
+    items[next].focus();
+  });
+
+  addEventListener("resize", () => hide());
+  return { show, hide };
 })();
 
 const Workspace = (() => {
@@ -442,11 +602,40 @@ const Workspace = (() => {
     tabs.replaceChildren();
 
     Object.keys(state.files).sort().forEach(name => {
+      const row = document.createElement("div");
+      row.className = "file-row" + (name === state.active ? " active" : "");
+
       const button = document.createElement("button");
-      button.className = "file" + (name === state.active ? " active" : "");
+      button.className = "file";
       button.textContent = name;
+      button.title = name;
       button.onclick = () => open(name);
-      files.append(button);
+
+      const more = document.createElement("button");
+      more.className = "file-menu";
+      more.textContent = "···";
+      more.title = "File actions";
+      more.setAttribute("aria-label", "Actions for " + name);
+      more.setAttribute("aria-haspopup", "menu");
+      more.onclick = () => {
+        const rect = more.getBoundingClientRect();
+        ContextMenu.show(fileActions(name), rect.right, rect.bottom, more);
+      };
+
+      row.addEventListener("contextmenu", event => {
+        event.preventDefault();
+        ContextMenu.show(fileActions(name), event.clientX, event.clientY, button);
+      });
+
+      row.addEventListener("keydown", event => {
+        if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+        event.preventDefault();
+        const rect = row.getBoundingClientRect();
+        ContextMenu.show(fileActions(name), rect.left + 12, rect.bottom, button);
+      });
+
+      row.append(button, more);
+      files.append(row);
     });
 
     state.open.forEach(name => {
@@ -463,17 +652,21 @@ const Workspace = (() => {
       close.setAttribute("aria-label", "Close " + name);
       close.onclick = event => {
         event.stopPropagation();
-        state.open = state.open.filter(item => item !== name);
-
-        if (state.active === name) {
-          state.active = state.open[0] || Object.keys(state.files)[0];
-        }
-
-        render();
+        closeTab(name);
       };
 
       button.append(label, close);
       button.onclick = () => open(name);
+      button.addEventListener("contextmenu", event => {
+        event.preventDefault();
+        ContextMenu.show(tabActions(name), event.clientX, event.clientY, button);
+      });
+      button.addEventListener("keydown", event => {
+        if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+        event.preventDefault();
+        const rect = button.getBoundingClientRect();
+        ContextMenu.show(tabActions(name), rect.left + 10, rect.bottom, button);
+      });
       tabs.append(button);
     });
 
@@ -489,14 +682,16 @@ const Workspace = (() => {
     render();
   };
 
-  $("add").onclick = () => {
+  const validName = name => /^[\w.-]+\.py$/.test(name);
+
+  const newFile = () => {
     let name = prompt("New Python filename");
     if (name === null) return;
 
     name = name.trim();
     if (!name) return;
 
-    if (!/^[\w.-]+\.py$/.test(name)) {
+    if (!validName(name)) {
       alert("Use a filename ending in .py, without spaces or paths.");
       return;
     }
@@ -510,6 +705,110 @@ const Workspace = (() => {
     open(name);
     code.focus();
   };
+
+  const closeTab = name => {
+    state.open = state.open.filter(item => item !== name);
+    if (state.active === name) {
+      state.active = state.open[0] || Object.keys(state.files)[0];
+    }
+    render();
+  };
+
+  const renameFile = name => {
+    const answer = prompt("Rename Python file", name);
+    if (answer === null) return;
+
+    const next = answer.trim();
+    if (next === name) return;
+
+    if (!validName(next)) {
+      alert("Use a filename ending in .py, without spaces or paths.");
+      return;
+    }
+
+    if (Object.hasOwn(state.files, next)) {
+      alert("A file with that name already exists.");
+      return;
+    }
+
+    state.files[next] = state.files[name];
+    delete state.files[name];
+    state.open = state.open.map(item => item === name ? next : item);
+    if (state.active === name) state.active = next;
+    render();
+  };
+
+  const duplicateFile = name => {
+    const stem = name.slice(0, -3);
+    let next = stem + "-copy.py";
+    let n = 2;
+
+    while (Object.hasOwn(state.files, next)) {
+      next = stem + "-copy-" + n++ + ".py";
+    }
+
+    state.files[next] = state.files[name];
+    open(next);
+  };
+
+  const deleteFile = name => {
+    if (Object.keys(state.files).length <= 1) return;
+    if (!confirm('Delete "' + name + '"? Its locally saved content will be removed.')) return;
+
+    delete state.files[name];
+    state.open = state.open.filter(item => item !== name);
+
+    if (state.active === name) {
+      state.active = state.open[0] || Object.keys(state.files)[0];
+      if (!state.open.includes(state.active)) state.open.push(state.active);
+    }
+
+    render();
+  };
+
+  const fileActions = name => [
+    { label:"Open file", run:() => open(name) },
+    { separator:true },
+    { label:"Rename", run:() => renameFile(name) },
+    { label:"Duplicate", run:() => duplicateFile(name) },
+    { separator:true },
+    {
+      label:"Delete file",
+      danger:true,
+      disabled:Object.keys(state.files).length <= 1,
+      run:() => deleteFile(name)
+    }
+  ];
+
+  const tabActions = name => [
+    { label:"Close tab", run:() => closeTab(name) },
+    {
+      label:"Close other tabs",
+      disabled:state.open.length <= 1,
+      run:() => {
+        state.open = [name];
+        state.active = name;
+        render();
+      }
+    },
+    { separator:true },
+    { label:"Rename", run:() => renameFile(name) },
+    { label:"Duplicate", run:() => duplicateFile(name) },
+    { separator:true },
+    {
+      label:"Delete file",
+      danger:true,
+      disabled:Object.keys(state.files).length <= 1,
+      run:() => deleteFile(name)
+    }
+  ];
+
+  $("add").onclick = newFile;
+  files.addEventListener("contextmenu", event => {
+    if (event.target.closest(".file-row")) return;
+    event.preventDefault();
+    ContextMenu.show([{ label:"New Python file", run:newFile }], event.clientX, event.clientY, files);
+  });
 
   code.addEventListener("input", persist);
   code.addEventListener("click", position);
