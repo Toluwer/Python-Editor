@@ -61,7 +61,7 @@ button:focus-visible,textarea:focus-visible {
   max-width:48px
 }
 
-.sidebar.collapsed .side-title,.sidebar.collapsed #add,.sidebar.collapsed #import-python,.sidebar.collapsed .files {
+.sidebar.collapsed .side-title,.sidebar.collapsed #add,.sidebar.collapsed #import-python,.sidebar.collapsed #workspace-actions,.sidebar.collapsed .files {
   display:none
 }
 
@@ -653,6 +653,7 @@ button:focus-visible,textarea:focus-visible {
             </svg>
           </button>
           <button class="icon" id="add" aria-label="New Python file">＋</button>
+          <button class="icon" id="workspace-actions" aria-label="Workspace actions" aria-haspopup="menu" title="Workspace actions">…</button>
         </div>
         <div class="files" id="files"></div>
       </aside>
@@ -690,6 +691,7 @@ button:focus-visible,textarea:focus-visible {
     </footer>
   </div>
   <input id="import-python-files" type="file" accept=".py,text/x-python" multiple hidden>
+  <input id="restore-workspace-file" type="file" accept=".json,application/json" hidden>
   <dialog class="editor-dialog" id="editor-dialog" aria-labelledby="dialog-title">
     <form class="dialog-form" id="dialog-form" method="dialog">
       <h2 class="dialog-title" id="dialog-title"></h2>
@@ -816,7 +818,7 @@ const Dialog = (() => {
 
   return {
     filename:(title, value, validate) => show({ mode:"input", title, value, validate, action:"Save" }),
-    confirm:(title, message) => show({ mode:"confirm", title, message, action:"Delete", danger:true })
+    confirm:(title, message, action = "Delete") => show({ mode:"confirm", title, message, action, danger:true })
   };
 })();
 
@@ -1061,27 +1063,132 @@ const Workspace = (() => {
   const validName = name => /^[\w.-]+\.py$/.test(name);
   const MAX_FILE_BYTES = 2 * 1024 * 1024;
   const MAX_FILES = 100;
+  const MAX_BACKUP_BYTES = 128 * 1024 * 1024;
 
   const notify = message => {
     $("state").textContent = message;
   };
 
-  const downloadFile = name => {
-    if (!Object.hasOwn(state.files, name)) return;
-
-    const contents = models.get(name)?.getValue() ?? state.files[name];
-    const blob = new Blob([contents], { type:"text/x-python;charset=utf-8" });
+  const saveDownload = (filename, contents, mime) => {
+    const blob = new Blob([contents], { type:mime });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
-    anchor.download = name;
+    anchor.download = filename;
     anchor.href = url;
     anchor.hidden = true;
     document.body.append(anchor);
     anchor.click();
     anchor.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
+  };
+
+  const downloadFile = name => {
+    if (!Object.hasOwn(state.files, name)) return;
+
+    const contents = models.get(name)?.getValue() ?? state.files[name];
+    saveDownload(name, contents, "text/x-python;charset=utf-8");
     notify("Downloaded " + name);
   };
+
+  const exportWorkspace = () => {
+    const snapshot = Object.fromEntries(
+      Object.keys(state.files).map(name => [
+        name, models.get(name)?.getValue() ?? state.files[name]
+      ])
+    );
+
+    const backup = {
+      format:"python-editor-workspace",
+      version:1,
+      files:snapshot,
+      active:state.active,
+      open:state.open.filter(name => Object.hasOwn(snapshot, name))
+    };
+
+    saveDownload(
+      "python-editor-workspace.json",
+      JSON.stringify(backup, null, 2),
+      "application/json;charset=utf-8"
+    );
+
+    notify("Workspace backup prepared");
+  };
+
+  const restoreWorkspace = async file => {
+    if (!file) return;
+
+    if (file.size > MAX_BACKUP_BYTES) {
+      notify("Backup exceeds the 128 MB limit");
+      return;
+    }
+
+    let restored;
+
+    try {
+      const backup = JSON.parse(await file.text());
+      if (!backup || backup.format !== "python-editor-workspace"
+          || backup.version !== 1 || !backup.files
+          || typeof backup.files !== "object" || Array.isArray(backup.files)) {
+        throw new Error("Invalid backup format");
+      }
+
+      const entries = Object.entries(backup.files);
+      if (!entries.length || entries.length > MAX_FILES) {
+        throw new Error("Invalid number of files");
+      }
+
+      for (const [name, contents] of entries) {
+        if (!validName(name) || name.length > 120 || typeof contents !== "string"
+            || new Blob([contents]).size > MAX_FILE_BYTES) {
+          throw new Error("Invalid file contents");
+        }
+      }
+
+      const files = Object.fromEntries(entries);
+      const active = typeof backup.active === "string" && Object.hasOwn(files, backup.active)
+        ? backup.active : entries[0][0];
+      const open = Array.isArray(backup.open)
+        ? [...new Set(backup.open.filter(name => typeof name === "string"
+            && Object.hasOwn(files, name)))]
+        : [];
+
+      if (!open.includes(active)) open.push(active);
+      restored = { files, active, open };
+    } catch {
+      notify("Invalid or unreadable workspace backup");
+      return;
+    }
+
+    const accepted = await Dialog.confirm(
+      "Restore workspace?",
+      "This replaces your current files and resets their undo history. Download a backup first if you want to keep them.",
+      "Restore"
+    );
+
+    if (!accepted) {
+      notify("Workspace restore cancelled");
+      return;
+    }
+
+    if (editor) editor.setModel(null);
+    for (const model of models.values()) model.dispose();
+    models.clear();
+    viewStates.clear();
+
+    state.files = restored.files;
+    state.active = restored.active;
+    state.open = restored.open;
+    render();
+    notify("Workspace restored");
+  };
+
+  const restorePicker = $("restore-workspace-file");
+  const openRestorePicker = () => {
+    restorePicker.value = "";
+    restorePicker.click();
+  };
+
+  restorePicker.addEventListener("change", () => restoreWorkspace(restorePicker.files?.[0]));
 
   const availableName = name => {
     if (!Object.hasOwn(state.files, name)) return name;
@@ -1268,12 +1375,25 @@ const Workspace = (() => {
   ];
 
   $("add").onclick = newFile;
+  const workspaceActions = [
+    { label:"Download workspace backup", run:exportWorkspace },
+    { label:"Restore workspace backup", run:openRestorePicker }
+  ];
+
+  $("workspace-actions").onclick = event => {
+    const button = event.currentTarget;
+    const rect = button.getBoundingClientRect();
+    ContextMenu.show(workspaceActions, rect.right, rect.bottom, button);
+  };
+
   files.addEventListener("contextmenu", event => {
     if (event.target.closest(".file-row")) return;
     event.preventDefault();
     ContextMenu.show([
       { label:"New Python file", run:newFile },
-      { label:"Import Python files", run:openImportPicker }
+      { label:"Import Python files", run:openImportPicker },
+      { separator:true },
+      ...workspaceActions
     ], event.clientX, event.clientY, files);
   });
 
