@@ -175,8 +175,21 @@ button:focus-visible,textarea:focus-visible {
   height:40px;
   flex:none;
   min-width:0;
-  border-bottom:1px solid var(--line);
-  background:var(--secondary)
+  background:var(--secondary);
+  position:relative;
+  overflow:visible
+}
+
+.tab-strip::after {
+  content:"";
+  position:absolute;
+  left:-1px;
+  right:0;
+  bottom:0;
+  height:1px;
+  background:var(--line);
+  pointer-events:none;
+  z-index:2
 }
 
 .tabs {
