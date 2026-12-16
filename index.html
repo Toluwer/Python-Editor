@@ -254,12 +254,12 @@ button:focus-visible,textarea:focus-visible {
   padding:16px 12px 16px 14px;
   text-align:right;
   color:#858585;
-  font:13px/23px ui-monospace,SFMono-Regular,Consolas,monospace;
+  font:15px/25px ui-monospace,SFMono-Regular,Consolas,monospace;
   user-select:none;
   white-space:pre;
   flex:none;
   overflow:hidden;
-  min-width:48px
+  min-width:56px
 }
 
 .code {
@@ -272,7 +272,7 @@ button:focus-visible,textarea:focus-visible {
   background:transparent;
   color:var(--text);
   padding:16px 16px 16px 4px;
-  font:13px/23px ui-monospace,SFMono-Regular,Consolas,monospace;
+  font:15px/25px ui-monospace,SFMono-Regular,Consolas,monospace;
   tab-size:4;
   white-space:pre;
   overflow:auto;
@@ -333,13 +333,13 @@ button:focus-visible,textarea:focus-visible {
   }
 
   .lines {
-    min-width:40px;
+    min-width:48px;
     padding-left:8px;
     padding-right:8px
   }
 
   .code {
-    font-size:13px
+    font-size:15px
   }
 }
 </style>
@@ -521,6 +521,19 @@ const Workspace = (() => {
       const start = code.selectionStart;
       const end = code.selectionEnd;
       code.setRangeText("    ", start, end, "end");
+      persist();
+    }
+
+    if (event.key === "Enter" && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const start = code.selectionStart;
+      const end = code.selectionEnd;
+      const before = code.value.slice(0, start);
+      const currentLine = before.slice(before.lastIndexOf("\n") + 1);
+      const indent = currentLine.match(/^\s*/)[0];
+      const extra = currentLine.trimEnd().endsWith(":") ? "    " : "";
+
+      event.preventDefault();
+      code.setRangeText("\n" + indent + extra, start, end, "end");
       persist();
     }
 
