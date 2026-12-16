@@ -312,93 +312,49 @@ button:focus-visible,textarea:focus-visible {
   background:var(--canvas)
 }
 
-.lines {
-  padding:16px 12px 16px 14px;
-  text-align:right;
-  color:#858585;
-  font:15px/25px ui-monospace,SFMono-Regular,Consolas,monospace;
-  user-select:none;
-  white-space:pre;
-  flex:none;
-  overflow:hidden;
-  min-width:56px
-}
-
-.editor-surface {
-  position:relative;
+.monaco-host {
   flex:1;
   min-width:0;
-  min-height:0
-}
-
-.highlight,.code {
-  position:absolute;
-  inset:0;
-  box-sizing:border-box;
+  min-height:0;
   width:100%;
   height:100%;
-  margin:0;
-  padding:16px 16px 16px 4px;
-  font:15px/25px ui-monospace,SFMono-Regular,Consolas,monospace;
-  letter-spacing:normal;
-  tab-size:4;
-  white-space:pre
+  overflow:hidden
 }
 
-.highlight {
-  overflow:hidden;
-  pointer-events:none;
-  color:var(--text)
+.monaco-message {
+  position:absolute;
+  inset:0;
+  z-index:1;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:12px;
+  padding:24px;
+  text-align:center;
+  color:var(--sub);
+  background:var(--canvas);
+  font-size:13px
 }
 
-.highlight-code {
-  display:block;
-  width:max-content;
-  min-width:100%;
-  transform:translate(0,0)
+.monaco-message[hidden] {
+  display:none
 }
 
-.code {
-  resize:none;
-  border:0;
-  outline:none;
-  background:transparent;
-  color:transparent;
-  -webkit-text-fill-color:transparent;
-  overflow:auto;
-  caret-color:var(--text)
+.monaco-retry {
+  padding:8px 13px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  color:var(--text);
+  background:var(--secondary)
 }
 
-.code::selection {
-  background:rgba(168,189,216,.32)
+.monaco-retry[hidden] {
+  display:none
 }
 
-.syntax-keyword {
-  color:#c6a4e8
-}
-
-.syntax-string {
-  color:#b8d99e
-}
-
-.syntax-comment {
-  color:#858c92
-}
-
-.syntax-number {
-  color:#e4b47e
-}
-
-.syntax-builtin {
-  color:#8abce1
-}
-
-.syntax-decorator {
-  color:#dfc283
-}
-
-.code:focus-visible {
-  outline:none
+.monaco-retry:hover {
+  background:var(--hover)
 }
 
 .output-pane {
@@ -664,15 +620,7 @@ button:focus-visible,textarea:focus-visible {
     padding:0 10px
   }
 
-  .lines {
-    min-width:48px;
-    padding-left:8px;
-    padding-right:8px
-  }
 
-  .code {
-    font-size:15px
-  }
 }
 </style>
 </head>
@@ -702,10 +650,10 @@ button:focus-visible,textarea:focus-visible {
           </div>
         </div>
         <div class="editor">
-          <div class="lines" id="lines" aria-hidden="true"></div>
-          <div class="editor-surface">
-            <pre class="highlight" aria-hidden="true"><code class="highlight-code" id="highlight-code"></code></pre>
-            <textarea class="code" id="code" spellcheck="false" wrap="off" aria-label="Code editor" autocomplete="off" autocapitalize="off" autocorrect="off"></textarea>
+          <div class="monaco-host" id="monaco-host" aria-label="Python code editor"></div>
+          <div class="monaco-message" id="monaco-message" role="status">
+            <span id="monaco-message-text">Loading Monaco Editor…</span>
+            <button type="button" class="monaco-retry" id="monaco-retry" hidden>Retry</button>
           </div>
         </div>
         <section class="output-pane" id="output-pane" aria-label="Python output" hidden>
@@ -940,158 +888,75 @@ const ContextMenu = (() => {
   return { show, hide };
 })();
 
-const Syntax = (() => {
-  const keywords = new Set(
-    "False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield match case".split(" ")
-  );
-  const builtins = new Set(
-    "abs all any bin bool breakpoint bytes callable chr classmethod complex dict dir divmod enumerate eval filter float format frozenset getattr globals hasattr hash help hex id input int isinstance issubclass iter len list locals map max memoryview min next object oct open ord pow print property range repr reversed round set setattr slice sorted staticmethod str sum super tuple type vars zip __import__".split(" ")
-  );
-  const quoteStart = /^(?:[rRuUbBfF]{1,3})?("""|'''|"|')/;
-  const identifier = /^[A-Za-z_][A-Za-z_0-9]*/;
-  const numeric = /^(?:0[xX][\da-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.[\d_]+)(?:[eE][+-]?\d[\d_]*)?)[jJ]?/;
-
-  const tokenize = source => {
-    const tokens = [];
-    let index = 0;
-    let plain = "";
-
-    const add = (type, value) => {
-      if (plain) {
-        tokens.push(["", plain]);
-        plain = "";
-      }
-      tokens.push([type, value]);
-    };
-
-    while (index < source.length) {
-      const rest = source.slice(index);
-      const char = source[index];
-
-      if (char === "#") {
-        const end = source.indexOf("\n", index);
-        const stop = end < 0 ? source.length : end;
-        add("comment", source.slice(index, stop));
-        index = stop;
-        continue;
-      }
-
-      const quote = quoteStart.exec(rest);
-      if (quote) {
-        const mark = quote[1];
-        let end = index + quote[0].length;
-        const triple = mark.length === 3;
-
-        while (end < source.length) {
-          if (source[end] === "\\") {
-            end = Math.min(source.length, end + 2);
-          } else if (source.startsWith(mark, end)) {
-            end += mark.length;
-            break;
-          } else if (!triple && source[end] === "\n") {
-            break;
-          } else {
-            end++;
-          }
-        }
-
-        add("string", source.slice(index, end));
-        index = end;
-        continue;
-      }
-
-      if (char === "@" && /[A-Za-z_]/.test(source[index + 1] ?? "")) {
-        const name = identifier.exec(source.slice(index + 1));
-        add("decorator", "@" + name[0]);
-        index += name[0].length + 1;
-        continue;
-      }
-
-      if (/[A-Za-z_]/.test(char)) {
-        const word = identifier.exec(rest)[0];
-        const type = keywords.has(word) ? "keyword" : builtins.has(word) ? "builtin" : "";
-        if (type) add(type, word);
-        else plain += word;
-        index += word.length;
-        continue;
-      }
-
-      if (/[0-9]/.test(char) || (char === "." && /[0-9]/.test(source[index + 1] ?? ""))) {
-        const match = numeric.exec(rest);
-        if (match) {
-          add("number", match[0]);
-          index += match[0].length;
-          continue;
-        }
-      }
-
-      plain += char;
-      index++;
-    }
-
-    if (plain) tokens.push(["", plain]);
-    return tokens;
-  };
-
-  const render = (source, target) => {
-    if (source.length > 200000) {
-      target.textContent = source;
-      return;
-    }
-
-    const fragment = document.createDocumentFragment();
-
-    for (const [type, value] of tokenize(source)) {
-      if (!type) {
-        fragment.append(document.createTextNode(value));
-      } else {
-        const span = document.createElement("span");
-        span.className = "syntax-" + type;
-        span.textContent = value;
-        fragment.append(span);
-      }
-    }
-
-    target.replaceChildren(fragment);
-  };
-
-  return { render, tokenize };
-})();
-
 const Workspace = (() => {
   const state = Store.get();
   const $ = id => document.getElementById(id);
-  const code = $("code");
   const files = $("files");
   const tabs = $("tabs");
-  const lines = $("lines");
-  const highlighted = $("highlight-code");
+  const host = $("monaco-host");
+  const models = new Map();
+  const viewStates = new Map();
+  let monacoAPI = null;
+  let editor = null;
 
-  const syncHighlight = () => {
-    highlighted.style.transform = "translate(" + -code.scrollLeft + "px," + -code.scrollTop + "px)";
-  };
+  if (!Object.keys(state.files).length) state.files["main.py"] = "";
+  if (!Object.hasOwn(state.files, state.active)) state.active = Object.keys(state.files)[0];
+  if (!Array.isArray(state.open)) state.open = [];
+  state.open = [...new Set(state.open.filter(name => Object.hasOwn(state.files, name)))];
+  if (!state.open.includes(state.active)) state.open.push(state.active);
 
   const position = () => {
-    const before = code.value.slice(0, code.selectionStart);
-    const row = before.split("\n");
-    $("position").textContent = "Ln " + row.length + ", Col " + (row.at(-1).length + 1) + " · Python";
+    const cursor = editor?.getPosition();
+    $("position").textContent = "Ln " + (cursor?.lineNumber ?? 1)
+      + ", Col " + (cursor?.column ?? 1) + " · Python";
   };
 
-  const numbers = () => {
-    lines.textContent = Array.from(
-      { length: Math.max(1, code.value.split("\n").length) },
-      (_, i) => i + 1
-    ).join("\n");
+  const getModel = name => {
+    if (!monacoAPI) return null;
+
+    if (!models.has(name)) {
+      const uri = monacoAPI.Uri.parse("file:///" + name);
+      const model = monacoAPI.editor.createModel(state.files[name] ?? "", "python", uri);
+      model.updateOptions({ tabSize:4, insertSpaces:true, trimAutoWhitespace:true });
+      models.set(name, model);
+    }
+
+    return models.get(name);
   };
 
-  const persist = () => {
-    state.files[state.active] = code.value;
-    Store.save();
-    numbers();
-    Syntax.render(code.value, highlighted);
-    syncHighlight();
+  const showActive = () => {
+    if (!editor) {
+      position();
+      return;
+    }
+
+    const next = getModel(state.active);
+    const previous = editor.getModel();
+
+    if (previous !== next) {
+      if (previous) viewStates.set(previous.uri.path.slice(1), editor.saveViewState());
+      editor.setModel(next);
+      const saved = viewStates.get(state.active);
+      if (saved) editor.restoreViewState(saved);
+    }
+
     position();
   };
+
+  const disposeFile = name => {
+    const model = models.get(name);
+    if (!model) return;
+
+    if (editor?.getModel() === model) {
+      viewStates.set(name, editor.saveViewState());
+      editor.setModel(null);
+    }
+
+    model.dispose();
+    models.delete(name);
+  };
+
+  const focus = () => editor?.focus();
 
   const render = () => {
     files.replaceChildren();
@@ -1166,14 +1031,7 @@ const Workspace = (() => {
       tabs.append(button);
     });
 
-    code.value = state.files[state.active] ?? "";
-    code.scrollTop = 0;
-    code.scrollLeft = 0;
-    numbers();
-    Syntax.render(code.value, highlighted);
-    syncHighlight();
-    lines.scrollTop = 0;
-    position();
+    showActive();
     Store.save();
   };
 
@@ -1198,7 +1056,7 @@ const Workspace = (() => {
 
     state.files[name] = "";
     open(name);
-    code.focus();
+    focus();
   };
 
   const closeTab = name => {
@@ -1206,6 +1064,7 @@ const Workspace = (() => {
     if (state.active === name) {
       state.active = state.open[0] || Object.keys(state.files)[0];
     }
+    if (!state.open.length) state.open.push(state.active);
     render();
   };
 
@@ -1213,7 +1072,11 @@ const Workspace = (() => {
     const next = await Dialog.filename("Rename file", name, value => nameError(value, name));
     if (next === null || next === name) return;
 
-    state.files[next] = state.files[name];
+    state.files[next] = models.get(name)?.getValue() ?? state.files[name];
+    disposeFile(name);
+    const saved = viewStates.get(name);
+    viewStates.delete(name);
+    if (saved) viewStates.set(next, saved);
     delete state.files[name];
     state.open = state.open.map(item => item === name ? next : item);
     if (state.active === name) state.active = next;
@@ -1229,7 +1092,7 @@ const Workspace = (() => {
       next = stem + "-copy-" + n++ + ".py";
     }
 
-    state.files[next] = state.files[name];
+    state.files[next] = models.get(name)?.getValue() ?? state.files[name];
     open(next);
   };
 
@@ -1238,6 +1101,8 @@ const Workspace = (() => {
     const accepted = await Dialog.confirm("Delete " + name + "?", "Its locally saved content will be permanently removed.");
     if (!accepted) return;
 
+    disposeFile(name);
+    viewStates.delete(name);
     delete state.files[name];
     state.open = state.open.filter(item => item !== name);
 
@@ -1293,82 +1158,163 @@ const Workspace = (() => {
     ContextMenu.show([{ label:"New Python file", run:newFile }], event.clientX, event.clientY, files);
   });
 
-  code.addEventListener("input", persist);
-  code.addEventListener("click", position);
-  code.addEventListener("keyup", position);
-  code.addEventListener("scroll", () => {
-    lines.scrollTop = code.scrollTop;
-    syncHighlight();
-  });
+  const mount = monaco => {
+    if (editor) return;
 
-  code.addEventListener("keydown", event => {
-    if (event.key === "Tab" && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      event.preventDefault();
-
-      const start = code.selectionStart;
-      const end = code.selectionEnd;
-      const outdent = event.shiftKey;
-
-      if (start === end && !outdent) {
-        code.setRangeText("    ", start, end, "end");
-        persist();
-        return;
+    monacoAPI = monaco;
+    monaco.editor.defineTheme("python-editor-dark", {
+      base:"vs-dark",
+      inherit:true,
+      rules:[
+        { token:"keyword", foreground:"C6A4E8" },
+        { token:"string", foreground:"B8D99E" },
+        { token:"comment", foreground:"858C92" },
+        { token:"number", foreground:"E4B47E" }
+      ],
+      colors:{
+        "editor.background":"#171717",
+        "editor.foreground":"#F2F2F2",
+        "editorLineNumber.foreground":"#858585",
+        "editorLineNumber.activeForeground":"#DBDBDB",
+        "editorGutter.background":"#171717",
+        "editorCursor.foreground":"#F2F2F2",
+        "editor.selectionBackground":"#40557288",
+        "editor.inactiveSelectionBackground":"#40557255",
+        "editor.lineHighlightBackground":"#FFFFFF08",
+        "editorIndentGuide.background1":"#FFFFFF1B",
+        "editorIndentGuide.activeBackground1":"#FFFFFF44",
+        "editorWidget.background":"#292929",
+        "editorSuggestWidget.background":"#292929",
+        "editorHoverWidget.background":"#292929",
+        "minimap.background":"#171717"
       }
+    });
 
-      const value = code.value;
-      const firstLineStart = value.lastIndexOf("\n", start - 1) + 1;
-      const lastSelectedPosition = end > start && value[end - 1] === "\n" ? end - 1 : end;
-      const nextNewline = value.indexOf("\n", lastSelectedPosition);
-      const lastLineEnd = nextNewline === -1 ? value.length : nextNewline;
-      const original = value.slice(firstLineStart, lastLineEnd).split("\n");
-      const changed = original.map(line => {
-        if (outdent) return line.replace(/^(?: {1,4}|\t)/, "");
-        return line.length ? "    " + line : line;
-      });
+    editor = monaco.editor.create(host, {
+      model:null,
+      theme:"python-editor-dark",
+      ariaLabel:"Python code editor",
+      fontFamily:"ui-monospace, SFMono-Regular, Consolas, monospace",
+      fontSize:15,
+      lineHeight:25,
+      lineNumbers:"on",
+      lineNumbersMinChars:3,
+      glyphMargin:true,
+      folding:true,
+      minimap:{ enabled:true, showSlider:"mouseover" },
+      bracketPairColorization:{ enabled:true },
+      guides:{ bracketPairs:true, indentation:true },
+      autoClosingBrackets:"always",
+      autoClosingQuotes:"always",
+      autoIndent:"advanced",
+      quickSuggestions:{ other:true, comments:false, strings:false },
+      suggestOnTriggerCharacters:true,
+      tabCompletion:"on",
+      wordBasedSuggestions:"currentDocument",
+      contextmenu:true,
+      mouseWheelZoom:true,
+      multiCursorModifier:"alt",
+      automaticLayout:true,
+      fixedOverflowWidgets:true,
+      scrollbar:{ vertical:"auto", horizontal:"auto" },
+      renderWhitespace:"selection",
+      renderLineHighlight:"line",
+      scrollBeyondLastLine:false,
+      smoothScrolling:true,
+      padding:{ top:16, bottom:16 },
+      wordWrap:"off"
+    });
 
-      const replacement = changed.join("\n");
-      if (replacement === original.join("\n")) return;
+    editor.onDidChangeModelContent(() => {
+      if (!editor.getModel()) return;
+      state.files[state.active] = editor.getValue();
+      Store.save();
+    });
 
-      const firstDelta = changed[0].length - original[0].length;
-      const totalDelta = replacement.length - original.join("\n").length;
-      const direction = code.selectionDirection;
+    editor.onDidChangeCursorPosition(position);
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+      state.files[state.active] = editor.getValue();
+      Store.save();
+    });
 
-      code.setRangeText(replacement, firstLineStart, lastLineEnd, "preserve");
-      code.setSelectionRange(
-        Math.max(firstLineStart, start + firstDelta),
-        Math.max(firstLineStart, end + totalDelta),
-        direction
-      );
-      persist();
-    }
-
-    if (event.key === "Enter" && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      const start = code.selectionStart;
-      const end = code.selectionEnd;
-      const before = code.value.slice(0, start);
-      const currentLine = before.slice(before.lastIndexOf("\n") + 1);
-      const indent = currentLine.match(/^\s*/)[0];
-      const extra = currentLine.trimEnd().endsWith(":") ? "    " : "";
-
-      event.preventDefault();
-      code.setRangeText("\n" + indent + extra, start, end, "end");
-      persist();
-    }
-
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-      event.preventDefault();
-      persist();
-    }
-  });
+    render();
+    editor.layout();
+  };
 
   render();
   return {
     render,
+    mount,
     snapshot:() => ({
       active:state.active,
-      files:{ ...state.files, [state.active]:code.value }
+      files:Object.fromEntries(
+        Object.keys(state.files).map(name => [name, models.get(name)?.getValue() ?? state.files[name]])
+      )
     })
   };
+})();
+
+const MonacoLoader = (() => {
+  const base = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/";
+  const message = document.getElementById("monaco-message");
+  const label = document.getElementById("monaco-message-text");
+  const retry = document.getElementById("monaco-retry");
+  let loading = false;
+  let ready = false;
+
+  const fail = error => {
+    loading = false;
+    label.textContent = "Monaco Editor could not load. Check your network or content filter.";
+    retry.hidden = false;
+    document.getElementById("state").textContent = "Monaco unavailable · Files remain saved locally";
+    if (error) console.error("Monaco initialization failed:", error);
+  };
+
+  const load = () => {
+    if (loading || ready) return;
+
+    loading = true;
+    retry.hidden = true;
+    label.textContent = "Loading Monaco Editor…";
+    message.hidden = false;
+
+    const script = document.createElement("script");
+    script.src = base + "vs/loader.js";
+    script.async = true;
+    script.onerror = () => fail(new Error("Monaco CDN unavailable"));
+    script.onload = () => {
+      try {
+        if (typeof window.require !== "function") throw new Error("Monaco AMD loader is missing.");
+
+        const workerScript = [
+          "self.MonacoEnvironment = { baseUrl: " + JSON.stringify(base) + " };",
+          "importScripts(" + JSON.stringify(base + "vs/base/worker/workerMain.js") + ");"
+        ].join("\n");
+        const workerUrl = URL.createObjectURL(new Blob([workerScript], { type:"text/javascript" }));
+        window.MonacoEnvironment = { getWorkerUrl:() => workerUrl };
+
+        window.require.config({ paths:{ vs:base + "vs" } });
+        window.require(["vs/editor/editor.main"], () => {
+          try {
+            Workspace.mount(window.monaco);
+            ready = true;
+            loading = false;
+            message.hidden = true;
+            document.getElementById("state").textContent = "Saved locally";
+          } catch (error) {
+            fail(error);
+          }
+        }, fail);
+      } catch (error) {
+        fail(error);
+      }
+    };
+
+    document.head.append(script);
+  };
+
+  retry.onclick = load;
+  load();
 })();
 
 const PythonRunner = (() => {
