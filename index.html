@@ -519,11 +519,43 @@ const Workspace = (() => {
   });
 
   code.addEventListener("keydown", event => {
-    if (event.key === "Tab") {
+    if (event.key === "Tab" && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
+
       const start = code.selectionStart;
       const end = code.selectionEnd;
-      code.setRangeText("    ", start, end, "end");
+      const outdent = event.shiftKey;
+
+      if (start === end && !outdent) {
+        code.setRangeText("    ", start, end, "end");
+        persist();
+        return;
+      }
+
+      const value = code.value;
+      const firstLineStart = value.lastIndexOf("\n", start - 1) + 1;
+      const lastSelectedPosition = end > start && value[end - 1] === "\n" ? end - 1 : end;
+      const nextNewline = value.indexOf("\n", lastSelectedPosition);
+      const lastLineEnd = nextNewline === -1 ? value.length : nextNewline;
+      const original = value.slice(firstLineStart, lastLineEnd).split("\n");
+      const changed = original.map(line => {
+        if (outdent) return line.replace(/^(?: {1,4}|\t)/, "");
+        return line.length ? "    " + line : line;
+      });
+
+      const replacement = changed.join("\n");
+      if (replacement === original.join("\n")) return;
+
+      const firstDelta = changed[0].length - original[0].length;
+      const totalDelta = replacement.length - original.join("\n").length;
+      const direction = code.selectionDirection;
+
+      code.setRangeText(replacement, firstLineStart, lastLineEnd, "preserve");
+      code.setSelectionRange(
+        Math.max(firstLineStart, start + firstDelta),
+        Math.max(firstLineStart, end + totalDelta),
+        direction
+      );
       persist();
     }
 
