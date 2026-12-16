@@ -171,8 +171,16 @@ button:focus-visible,textarea:focus-visible {
   flex-direction:column
 }
 
-.tabs {
+.tab-strip {
   height:40px;
+  flex:none;
+  min-width:0;
+  border-bottom:1px solid var(--line);
+  background:var(--secondary)
+}
+
+.tabs {
+  height:39px;
   flex:none;
   display:flex;
   align-items:stretch;
@@ -223,8 +231,7 @@ button:focus-visible,textarea:focus-visible {
   min-height:80px;
   position:relative;
   display:flex;
-  background:var(--canvas);
-  border-top:1px solid var(--line)
+  background:var(--canvas)
 }
 
 .lines {
@@ -337,7 +344,7 @@ button:focus-visible,textarea:focus-visible {
       </aside>
       <div class="handle" id="side-handle" role="separator" aria-label="Resize explorer"></div>
       <section class="workspace">
-        <nav class="tabs" id="tabs" aria-label="Open files"></nav>
+        <div class="tab-strip"><nav class="tabs" id="tabs" aria-label="Open files"></nav></div>
         <div class="editor">
           <div class="lines" id="lines" aria-hidden="true"></div>
           <textarea class="code" id="code" spellcheck="false" aria-label="Code editor" autocomplete="off" autocapitalize="off" autocorrect="off"></textarea>
