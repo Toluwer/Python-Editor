@@ -61,7 +61,7 @@ button:focus-visible,textarea:focus-visible {
   max-width:48px
 }
 
-.sidebar.collapsed .side-title,.sidebar.collapsed #add,.sidebar.collapsed #import-python,.sidebar.collapsed #workspace-actions,.sidebar.collapsed .files {
+.sidebar.collapsed .side-title,.sidebar.collapsed #add,.sidebar.collapsed #quick-open,.sidebar.collapsed #import-python,.sidebar.collapsed #workspace-actions,.sidebar.collapsed .files {
   display:none
 }
 
@@ -481,6 +481,87 @@ button:focus-visible,textarea:focus-visible {
   background:var(--line)
 }
 
+.quick-open-dialog {
+  width:min(480px,calc(100vw - 24px));
+  max-height:min(70dvh,520px);
+  padding:0;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--floating);
+  color:var(--text);
+  box-shadow:0 24px 70px #0009;
+  overflow:hidden
+}
+
+.quick-open-dialog::backdrop {
+  background:rgba(0,0,0,.58)
+}
+
+.quick-open-inner {
+  display:flex;
+  flex-direction:column;
+  padding:8px
+}
+
+.quick-open-query {
+  display:block;
+  width:100%;
+  min-height:44px;
+  border:0;
+  border-bottom:1px solid var(--line);
+  outline:none;
+  padding:8px 12px;
+  font-size:14px;
+  background:transparent;
+  color:var(--text)
+}
+
+.quick-open-query:focus-visible {
+  outline:none
+}
+
+.quick-open-results {
+  display:flex;
+  flex-direction:column;
+  max-height:min(48dvh,360px);
+  overflow:auto;
+  padding:5px 0
+}
+
+.quick-open-option {
+  display:block;
+  width:100%;
+  padding:9px 12px;
+  border-radius:6px;
+  text-align:left;
+  font-size:13px;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis
+}
+
+.quick-open-option[aria-selected="true"] {
+  background:var(--selected)
+}
+
+.quick-open-option:hover {
+  background:var(--hover)
+}
+
+.quick-open-empty {
+  padding:12px;
+  color:var(--muted);
+  font-size:13px
+}
+
+.quick-open-hint {
+  margin:0;
+  padding:8px 12px 5px;
+  color:var(--muted);
+  border-top:1px solid var(--line);
+  font-size:11px
+}
+
 .editor-dialog {
   width:min(420px,calc(100vw - 28px));
   max-height:calc(100dvh - 32px);
@@ -647,6 +728,11 @@ button:focus-visible,textarea:focus-visible {
             </svg>
           </button>
           <span class="side-title">Files</span>
+          <button class="icon" id="quick-open" aria-label="Quick open file" title="Quick open file (Ctrl+P)">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"></circle><path d="m16 16 5 5"></path>
+            </svg>
+          </button>
           <button class="icon" id="import-python" aria-label="Import Python files" title="Import Python files">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 16V3m0 0L7 8m5-5l5 5M4 15v5h16v-5"/>
@@ -692,6 +778,13 @@ button:focus-visible,textarea:focus-visible {
   </div>
   <input id="import-python-files" type="file" accept=".py,text/x-python" multiple hidden>
   <input id="restore-workspace-file" type="file" accept=".json,application/json" hidden>
+  <dialog class="quick-open-dialog" id="quick-open-dialog" aria-label="Quick open file">
+    <div class="quick-open-inner">
+      <input id="quick-open-query" class="quick-open-query" type="text" placeholder="Search Python files" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="quick-open-results" aria-label="Search Python files">
+      <div id="quick-open-results" class="quick-open-results" role="listbox" aria-label="Matching files"></div>
+      <p class="quick-open-hint">Enter to open, arrow keys to select, Escape to close</p>
+    </div>
+  </dialog>
   <dialog class="editor-dialog" id="editor-dialog" aria-labelledby="dialog-title">
     <form class="dialog-form" id="dialog-form" method="dialog">
       <h2 class="dialog-title" id="dialog-title"></h2>
@@ -1374,8 +1467,109 @@ const Workspace = (() => {
     }
   ];
 
+  const quickDialog = $("quick-open-dialog");
+  const quickQuery = $("quick-open-query");
+  const quickResults = $("quick-open-results");
+  let matches = [];
+  let selected = 0;
+
+  const updateSelection = () => {
+    const options = Array.from(quickResults.querySelectorAll(".quick-open-option"));
+    options.forEach((option, index) => {
+      const active = index === selected;
+      option.setAttribute("aria-selected", String(active));
+      if (active) option.scrollIntoView({ block:"nearest" });
+    });
+
+    if (matches.length) {
+      quickQuery.setAttribute("aria-activedescendant", "quick-open-option-" + selected);
+    } else {
+      quickQuery.removeAttribute("aria-activedescendant");
+    }
+  };
+
+  const drawResults = () => {
+    const phrase = quickQuery.value.trim().toLowerCase();
+    matches = Object.keys(state.files)
+      .filter(name => name.toLowerCase().includes(phrase))
+      .sort((a,b) => a.localeCompare(b))
+      .slice(0, 60);
+    selected = 0;
+    quickResults.replaceChildren();
+
+    if (!matches.length) {
+      const empty = document.createElement("div");
+      empty.className = "quick-open-empty";
+      empty.textContent = "No matching files";
+      quickResults.append(empty);
+    }
+
+    for (const [index, name] of matches.entries()) {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.id = "quick-open-option-" + index;
+      option.className = "quick-open-option";
+      option.textContent = name;
+      option.title = name;
+      option.setAttribute("role", "option");
+      option.setAttribute("aria-selected", String(index === selected));
+      option.onmouseenter = () => {
+        selected = index;
+        updateSelection();
+      };
+      option.onclick = () => chooseFile(name);
+      quickResults.append(option);
+    }
+
+    updateSelection();
+  };
+
+  const chooseFile = name => {
+    if (!Object.hasOwn(state.files, name)) return;
+    quickDialog.close();
+    open(name);
+    focus();
+  };
+
+  const quickOpen = () => {
+    if (quickDialog.open) {
+      quickQuery.focus();
+      return;
+    }
+
+    quickQuery.value = "";
+    drawResults();
+    quickDialog.showModal();
+    quickQuery.focus();
+  };
+
+  quickQuery.addEventListener("input", drawResults);
+  quickQuery.addEventListener("keydown", event => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!matches.length) return;
+      selected = (selected + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
+      updateSelection();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      if (matches[selected]) chooseFile(matches[selected]);
+    }
+  });
+
+  $("quick-open").onclick = quickOpen;
+  document.addEventListener("keydown", event => {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
+        && event.key.toLowerCase() === "p") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!document.getElementById("editor-dialog").open) quickOpen();
+    }
+  }, true);
+
   $("add").onclick = newFile;
   const workspaceActions = [
+    { label:"Quick open file", run:() => quickOpen() },
+    { separator:true },
     { label:"Download workspace backup", run:exportWorkspace },
     { label:"Restore workspace backup", run:openRestorePicker }
   ];
