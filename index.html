@@ -320,14 +320,236 @@ button:focus-visible,textarea:focus-visible {
 </style>
 </head>
 <body>
-<div class="app">
-<div class="main"><aside class="sidebar" id="sidebar"><div class="sidehead"><button class="icon rail-toggle" id="toggle" aria-label="Toggle file explorer" aria-controls="sidebar" aria-expanded="true" title="Toggle files"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button><span class="side-title">Files</span><button class="icon" id="add" aria-label="New Python file">＋</button></div><div class="files" id="files"></div></aside><div class="handle" id="side-handle" role="separator" aria-label="Resize explorer"></div><section class="workspace"><nav class="tabs" id="tabs" aria-label="Open files"></nav><div class="editor"><div class="lines" id="lines" aria-hidden="true"></div><textarea class="code" id="code" spellcheck="false" aria-label="Code editor" autocomplete="off" autocapitalize="off" autocorrect="off"></textarea></div></section></div><footer class="status"><span id="state">Saved locally</span><span id="position">Ln 1, Col 1 · Python</span></footer>
-</div>
-<script>
+  <div class="app">
+    <div class="main">
+      <aside class="sidebar" id="sidebar">
+        <div class="sidehead">
+          <button class="icon rail-toggle" id="toggle" aria-label="Toggle file explorer" aria-controls="sidebar" aria-expanded="true" title="Toggle files">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2"/>
+              <path d="M9 4v16"/>
+            </svg>
+          </button>
+          <span class="side-title">Files</span>
+          <button class="icon" id="add" aria-label="New Python file">＋</button>
+        </div>
+        <div class="files" id="files"></div>
+      </aside>
+      <div class="handle" id="side-handle" role="separator" aria-label="Resize explorer"></div>
+      <section class="workspace">
+        <nav class="tabs" id="tabs" aria-label="Open files"></nav>
+        <div class="editor">
+          <div class="lines" id="lines" aria-hidden="true"></div>
+          <textarea class="code" id="code" spellcheck="false" aria-label="Code editor" autocomplete="off" autocapitalize="off" autocorrect="off"></textarea>
+        </div>
+      </section>
+    </div>
+    <footer class="status">
+      <span id="state">Saved locally</span>
+      <span id="position">Ln 1, Col 1 · Python</span>
+    </footer>
+  </div>
+  <script>
 "use strict";
-const Store=(()=>{const key="python-editor-workspace",legacyKey="noir-py-stage2";const initial={files:{"main.py":""},active:"main.py",open:["main.py"]};let data;try{const saved=JSON.parse(localStorage.getItem(key)??localStorage.getItem(legacyKey));data=saved&&saved.files&&typeof saved.files==="object"?saved:initial}catch{data=initial}const save=()=>{try{localStorage.setItem(key,JSON.stringify(data))}catch{document.getElementById("state").textContent="Storage unavailable · Changes not persisted"}};return{get:()=>data,save}})();
-const Workspace=(()=>{const state=Store.get();const $=id=>document.getElementById(id);const code=$("code"),files=$("files"),tabs=$("tabs"),lines=$("lines");const position=()=>{const before=code.value.slice(0,code.selectionStart),row=before.split("\n");$("position").textContent="Ln "+row.length+", Col "+(row.at(-1).length+1)+" · Python"};const numbers=()=>{lines.textContent=Array.from({length:Math.max(1,code.value.split("\n").length)},(_,i)=>i+1).join("\n")};const persist=()=>{state.files[state.active]=code.value;Store.save();numbers();position()};const render=()=>{files.replaceChildren();tabs.replaceChildren();Object.keys(state.files).sort().forEach(name=>{const b=document.createElement("button");b.className="file"+(name===state.active?" active":"");b.textContent=name;b.onclick=()=>open(name);files.append(b)});state.open.forEach(name=>{if(!(name in state.files))return;const b=document.createElement("button");b.className="tab"+(name===state.active?" active":"");const label=document.createElement("span");label.textContent=name;const close=document.createElement("span");close.textContent="×";close.setAttribute("aria-label","Close "+name);close.onclick=e=>{e.stopPropagation();state.open=state.open.filter(x=>x!==name);if(state.active===name)state.active=state.open[0]||Object.keys(state.files)[0];render()};b.append(label,close);b.onclick=()=>open(name);tabs.append(b)});code.value=state.files[state.active]??"";numbers();position();Store.save()};const open=name=>{if(!state.open.includes(name))state.open.push(name);state.active=name;render()};$("add").onclick=()=>{let name=prompt("New Python filename");if(name===null)return;name=name.trim();if(!name)return;if(!/^[\w.-]+\.py$/.test(name)){alert("Use a filename ending in .py, without spaces or paths.");return}if(name in state.files){open(name);return}state.files[name]="";open(name);code.focus()};code.addEventListener("input",persist);code.addEventListener("click",position);code.addEventListener("keyup",position);code.addEventListener("scroll",()=>{lines.scrollTop=code.scrollTop});code.addEventListener("keydown",e=>{if(e.key==="Tab"){e.preventDefault();const a=code.selectionStart,b=code.selectionEnd;code.setRangeText("    ",a,b,"end");persist()}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="s"){e.preventDefault();persist()}});render();return{render}})();
-const Layout=(()=>{const $=id=>document.getElementById(id),sidebar=$("sidebar");const mobile=()=>matchMedia("(max-width:650px)").matches;const toggle=$("toggle");const sync=()=>toggle.setAttribute("aria-expanded",String(!sidebar.classList.contains("collapsed")));sidebar.classList.toggle("collapsed",mobile());sync();toggle.onclick=()=>{sidebar.classList.toggle("collapsed");sync()};const handle=$("side-handle");handle.addEventListener("pointerdown",e=>{if(mobile())return;e.preventDefault();handle.setPointerCapture(e.pointerId);const move=ev=>{sidebar.style.width=Math.max(150,Math.min(innerWidth*.45,ev.clientX))+"px"};const end=()=>{handle.removeEventListener("pointermove",move);handle.removeEventListener("pointerup",end);handle.removeEventListener("pointercancel",end)};handle.addEventListener("pointermove",move);handle.addEventListener("pointerup",end);handle.addEventListener("pointercancel",end)})})();
-</script>
+
+const Store = (() => {
+  const key = "python-editor-workspace";
+  const legacyKey = "noir-py-stage2";
+  const initial = {
+    files: { "main.py": "" },
+    active: "main.py",
+    open: ["main.py"]
+  };
+
+  let data;
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) ?? localStorage.getItem(legacyKey));
+    data = saved && saved.files && typeof saved.files === "object" ? saved : initial;
+  } catch {
+    data = initial;
+  }
+
+  const save = () => {
+    try {
+      localStorage.setItem(key, JSON.stringify(data));
+    } catch {
+      document.getElementById("state").textContent = "Storage unavailable · Changes not persisted";
+    }
+  };
+
+  return { get: () => data, save };
+})();
+
+const Workspace = (() => {
+  const state = Store.get();
+  const $ = id => document.getElementById(id);
+  const code = $("code");
+  const files = $("files");
+  const tabs = $("tabs");
+  const lines = $("lines");
+
+  const position = () => {
+    const before = code.value.slice(0, code.selectionStart);
+    const row = before.split("\n");
+    $("position").textContent = "Ln " + row.length + ", Col " + (row.at(-1).length + 1) + " · Python";
+  };
+
+  const numbers = () => {
+    lines.textContent = Array.from(
+      { length: Math.max(1, code.value.split("\n").length) },
+      (_, i) => i + 1
+    ).join("\n");
+  };
+
+  const persist = () => {
+    state.files[state.active] = code.value;
+    Store.save();
+    numbers();
+    position();
+  };
+
+  const render = () => {
+    files.replaceChildren();
+    tabs.replaceChildren();
+
+    Object.keys(state.files).sort().forEach(name => {
+      const button = document.createElement("button");
+      button.className = "file" + (name === state.active ? " active" : "");
+      button.textContent = name;
+      button.onclick = () => open(name);
+      files.append(button);
+    });
+
+    state.open.forEach(name => {
+      if (!(name in state.files)) return;
+
+      const button = document.createElement("button");
+      button.className = "tab" + (name === state.active ? " active" : "");
+
+      const label = document.createElement("span");
+      label.textContent = name;
+
+      const close = document.createElement("span");
+      close.textContent = "×";
+      close.setAttribute("aria-label", "Close " + name);
+      close.onclick = event => {
+        event.stopPropagation();
+        state.open = state.open.filter(item => item !== name);
+
+        if (state.active === name) {
+          state.active = state.open[0] || Object.keys(state.files)[0];
+        }
+
+        render();
+      };
+
+      button.append(label, close);
+      button.onclick = () => open(name);
+      tabs.append(button);
+    });
+
+    code.value = state.files[state.active] ?? "";
+    numbers();
+    position();
+    Store.save();
+  };
+
+  const open = name => {
+    if (!state.open.includes(name)) state.open.push(name);
+    state.active = name;
+    render();
+  };
+
+  $("add").onclick = () => {
+    let name = prompt("New Python filename");
+    if (name === null) return;
+
+    name = name.trim();
+    if (!name) return;
+
+    if (!/^[\w.-]+\.py$/.test(name)) {
+      alert("Use a filename ending in .py, without spaces or paths.");
+      return;
+    }
+
+    if (name in state.files) {
+      open(name);
+      return;
+    }
+
+    state.files[name] = "";
+    open(name);
+    code.focus();
+  };
+
+  code.addEventListener("input", persist);
+  code.addEventListener("click", position);
+  code.addEventListener("keyup", position);
+  code.addEventListener("scroll", () => {
+    lines.scrollTop = code.scrollTop;
+  });
+
+  code.addEventListener("keydown", event => {
+    if (event.key === "Tab") {
+      event.preventDefault();
+      const start = code.selectionStart;
+      const end = code.selectionEnd;
+      code.setRangeText("    ", start, end, "end");
+      persist();
+    }
+
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      persist();
+    }
+  });
+
+  render();
+  return { render };
+})();
+
+const Layout = (() => {
+  const $ = id => document.getElementById(id);
+  const sidebar = $("sidebar");
+  const mobile = () => matchMedia("(max-width:650px)").matches;
+  const toggle = $("toggle");
+
+  const sync = () => {
+    toggle.setAttribute("aria-expanded", String(!sidebar.classList.contains("collapsed")));
+  };
+
+  sidebar.classList.toggle("collapsed", mobile());
+  sync();
+
+  toggle.onclick = () => {
+    sidebar.classList.toggle("collapsed");
+    sync();
+  };
+
+  const handle = $("side-handle");
+
+  handle.addEventListener("pointerdown", event => {
+    if (mobile()) return;
+
+    event.preventDefault();
+    handle.setPointerCapture(event.pointerId);
+
+    const move = pointerEvent => {
+      sidebar.style.width = Math.max(150, Math.min(innerWidth * .45, pointerEvent.clientX)) + "px";
+    };
+
+    const end = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", end);
+      handle.removeEventListener("pointercancel", end);
+    };
+
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+  });
+})();
+  </script>
 </body>
 </html>
