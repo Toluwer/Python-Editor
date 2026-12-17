@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
 <meta name="theme-color" content="#171717">
 <title>Python Editor</title>
 <style>
@@ -17,6 +17,7 @@
   --sub:#b8b8b8;
   --muted:#929292;
   --line:rgba(255,255,255,.10);
+  --bar:44px;
   --focus:#a8bdd8;
   font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
   color:var(--text);
@@ -31,11 +32,12 @@ body {
   margin:0
 }
 
-button,textarea {
+button,input,textarea {
   font:inherit
 }
 
 button {
+  -webkit-tap-highlight-color:transparent;
   cursor:pointer;
   color:inherit;
   border:0;
@@ -75,7 +77,15 @@ button:focus-visible,textarea:focus-visible {
 }
 
 .side-title {
-  flex:1
+  flex:1;
+  padding-left:6px;
+  color:var(--text)
+}
+
+@container (max-width:228px) {
+  .side-title {
+    display:none
+  }
 }
 
 .rail-toggle {
@@ -87,15 +97,17 @@ button:focus-visible,textarea:focus-visible {
 }
 
 .icon {
-  min-width:32px;
-  min-height:32px;
+  flex:none;
+  width:32px;
+  height:32px;
+  padding:0;
   display:inline-grid;
   place-items:center;
   border-radius:7px;
   font-size:18px
 }
 
-.icon:hover,.tab:hover,.file-row:hover {
+.icon:hover,.icon:active,.tab:hover,.file-row:hover {
   background:var(--hover)
 }
 
@@ -103,12 +115,14 @@ button:focus-visible,textarea:focus-visible {
   display:flex;
   min-height:0;
   flex:1;
-  position:relative
+  position:relative;
+  isolation:isolate
 }
 
 .sidebar {
   width:240px;
-  min-width:160px;
+  container-type:inline-size;
+  min-width:188px;
   max-width:45vw;
   background:var(--secondary);
   border-right:1px solid var(--line);
@@ -118,20 +132,21 @@ button:focus-visible,textarea:focus-visible {
 }
 
 .sidehead {
-  height:40px;
+  height:var(--bar);
   flex:none;
-  border-bottom:1px solid var(--line);
-  gap:8px;
+  box-shadow:inset 0 -1px var(--line);
+  gap:2px;
   display:flex;
   align-items:center;
   justify-content:space-between;
-  padding:0 12px 0 16px;
+  padding:0 8px;
   color:var(--sub);
   font-size:13px;
   font-weight:500
 }
 
 .files {
+  flex:1;
   display:flex;
   flex-direction:column;
   gap:4px;
@@ -141,6 +156,7 @@ button:focus-visible,textarea:focus-visible {
 }
 
 .file-row {
+  flex:none;
   display:flex;
   align-items:center;
   min-width:0;
@@ -160,8 +176,9 @@ button:focus-visible,textarea:focus-visible {
 .file {
   flex:1;
   min-width:0;
-  min-height:34px;
-  padding:6px 10px;
+  min-height:36px;
+  border-radius:7px;
+  padding:6px 12px;
   text-align:left;
   font-size:13px;
   overflow:hidden;
@@ -180,7 +197,7 @@ button:focus-visible,textarea:focus-visible {
   opacity:0
 }
 
-.file-row:hover .file-menu,.file-row:focus-within .file-menu {
+.file-row.active .file-menu,.file-row:hover .file-menu,.file-row:focus-within .file-menu {
   opacity:1
 }
 
@@ -195,25 +212,20 @@ button:focus-visible,textarea:focus-visible {
   position:relative;
   z-index:2;
   cursor:col-resize;
-  flex:none
+  flex:none;
+  touch-action:none
 }
 
-.handle::after {
+.handle:hover::after,.handle:active::after {
   content:"";
   position:absolute;
-  top:39px;
-  left:0;
-  right:0;
-  height:1px;
-  background:var(--line);
-  pointer-events:none
-}
-
-.handle:hover,.handle:active {
-  background:#626262
+  inset:0 3px;
+  background:#777
 }
 
 .workspace {
+  position:relative;
+  isolation:isolate;
   min-width:0;
   flex:1;
   display:flex;
@@ -221,38 +233,31 @@ button:focus-visible,textarea:focus-visible {
 }
 
 .tab-strip {
-  height:40px;
+  height:var(--bar);
   flex:none;
   min-width:0;
   display:flex;
-  align-items:stretch;
   background:var(--secondary);
-  border-bottom:1px solid var(--line)
+  box-shadow:inset 0 -1px var(--line)
 }
 
 .tabs {
-  height:39px;
   flex:1;
   min-width:0;
   display:flex;
-  align-items:stretch;
-  background:var(--secondary);
   overflow-x:auto;
-  scrollbar-width:thin
-}
-
-.workspace {
-  position:relative
+  overflow-y:hidden;
+  scrollbar-width:none;
+  overscroll-behavior-x:contain
 }
 
 .tab {
   display:flex;
   align-items:center;
-  gap:14px;
-  padding:0 14px;
-  min-width:0;
+  flex:none;
+  max-width:min(240px,100%);
+  padding-right:6px;
   border-right:1px solid var(--line);
-  white-space:nowrap;
   font-size:13px;
   color:var(--sub)
 }
@@ -262,48 +267,59 @@ button:focus-visible,textarea:focus-visible {
   color:var(--text)
 }
 
-.tab span:first-child {
-  max-width:180px;
+.tab-label {
+  min-width:0;
+  height:100%;
+  padding:0 10px 0 16px;
+  white-space:nowrap;
   overflow:hidden;
   text-overflow:ellipsis
 }
 
-.tab span:last-child {
-  font-size:18px;
-  line-height:1;
-  opacity:.65
+.tab-close {
+  flex:none;
+  display:grid;
+  place-items:center;
+  width:26px;
+  height:26px;
+  padding:0;
+  border-radius:6px;
+  color:var(--muted)
 }
 
-.tab span:last-child:hover {
-  opacity:1
+.tab-close[hidden] {
+  display:none
+}
+
+.tab-close:hover {
+  background:var(--selected);
+  color:var(--text)
 }
 
 .run-controls {
   display:flex;
   align-items:center;
-  gap:6px;
   flex:none;
-  padding:0 9px;
-  border-left:1px solid var(--line)
+  padding:0 8px
 }
 
 .run-action {
-  min-height:28px;
-  min-width:50px;
-  padding:4px 10px;
-  border-radius:6px;
-  font-size:12px;
-  font-weight:600;
-  background:var(--selected)
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  height:30px;
+  width:74px;
+  padding:0;
+  border-radius:7px;
+  font-size:13px;
+  font-weight:500;
+  background:var(--text);
+  color:var(--canvas)
 }
 
-.run-action:hover:not(:disabled) {
-  background:var(--hover)
-}
-
-.run-action:disabled {
-  opacity:.55;
-  cursor:default
+.run-action:hover {
+  background:#dcdcdc
 }
 
 .run-action[hidden] {
@@ -312,7 +328,7 @@ button:focus-visible,textarea:focus-visible {
 
 .editor {
   flex:1;
-  min-height:80px;
+  min-height:0;
   position:relative;
   display:flex;
   background:var(--canvas)
@@ -366,7 +382,7 @@ button:focus-visible,textarea:focus-visible {
 .output-pane {
   height:220px;
   max-height:45%;
-  min-height:100px;
+  min-height:min(100px,45%);
   display:flex;
   flex-direction:column;
   flex:none;
@@ -379,23 +395,37 @@ button:focus-visible,textarea:focus-visible {
 }
 
 .output-head {
-  min-height:36px;
+  min-height:40px;
   display:flex;
   align-items:center;
   justify-content:space-between;
   gap:12px;
   padding:0 12px;
   background:var(--secondary);
-  font-size:12px;
+  font-size:13px;
   color:var(--sub)
 }
 
 .output-title {
-  font-weight:600;
+  display:flex;
+  align-items:baseline;
+  gap:12px;
+  min-width:0;
+  font-weight:500;
   color:var(--text)
 }
 
+#output-state {
+  font-size:12px;
+  font-weight:400;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  overflow:hidden;
+  color:var(--sub)
+}
+
 .output-actions {
+  flex:none;
   display:flex;
   align-items:center;
   gap:6px
@@ -413,10 +443,29 @@ button:focus-visible,textarea:focus-visible {
   background:var(--hover)
 }
 
-.terminal-entry{display:inline-flex;vertical-align:baseline;min-width:150px;max-width:100%;align-items:baseline}
-.terminal-entry input{width:230px;min-width:100px;max-width:100%;padding:0 2px;border:0;border-bottom:1px solid var(--focus);border-radius:0;outline:0;background:transparent;color:var(--text);caret-color:var(--text);font:inherit}
-.terminal-entry input:focus-visible{outline:none}
-.output-actions button:disabled{opacity:.4;cursor:default}
+.terminal-entry {
+  display:inline-flex;
+  vertical-align:baseline;
+  width:min(230px,100%)
+}
+
+.terminal-entry input {
+  width:100%;
+  min-width:0;
+  padding:0 2px;
+  border:0;
+  border-bottom:1px solid var(--focus);
+  border-radius:0;
+  outline:none;
+  background:transparent;
+  color:var(--text);
+  caret-color:var(--text)
+}
+
+.output-actions button:disabled {
+  opacity:.5;
+  cursor:default
+}
 
 .output-content {
   margin:0;
@@ -425,7 +474,7 @@ button:focus-visible,textarea:focus-visible {
   overflow:auto;
   white-space:pre-wrap;
   overflow-wrap:anywhere;
-  font:13px/20px ui-monospace,SFMono-Regular,Consolas,monospace;
+  font:14px/22px ui-monospace,SFMono-Regular,Consolas,monospace;
   user-select:text
 }
 
@@ -440,7 +489,11 @@ button:focus-visible,textarea:focus-visible {
 .context-menu {
   position:fixed;
   z-index:20;
-  min-width:184px;
+  min-width:min(184px,calc(100vw - 16px));
+  max-width:calc(100vw - 16px);
+  max-height:calc(100dvh - 16px);
+  overflow:auto;
+  overscroll-behavior:contain;
   padding:5px;
   border:1px solid var(--line);
   border-radius:9px;
@@ -459,7 +512,7 @@ button:focus-visible,textarea:focus-visible {
   padding:8px 11px;
   border-radius:5px;
   text-align:left;
-  white-space:nowrap
+  overflow-wrap:anywhere
 }
 
 .context-item:hover,.context-item:focus-visible {
@@ -498,6 +551,7 @@ button:focus-visible,textarea:focus-visible {
 }
 
 .quick-open-inner {
+  max-height:inherit;
   display:flex;
   flex-direction:column;
   padding:8px
@@ -529,6 +583,7 @@ button:focus-visible,textarea:focus-visible {
 }
 
 .quick-open-option {
+  flex:none;
   display:block;
   width:100%;
   padding:9px 12px;
@@ -559,7 +614,7 @@ button:focus-visible,textarea:focus-visible {
   padding:8px 12px 5px;
   color:var(--muted);
   border-top:1px solid var(--line);
-  font-size:11px
+  font-size:12px
 }
 
 .editor-dialog {
@@ -585,6 +640,7 @@ button:focus-visible,textarea:focus-visible {
 }
 
 .dialog-title {
+  overflow-wrap:anywhere;
   margin:0;
   font-size:17px;
   font-weight:600
@@ -671,48 +727,123 @@ button:focus-visible,textarea:focus-visible {
   font-size:12px
 }
 
+.status #position {
+  flex:none;
+  font-variant-numeric:tabular-nums
+}
+
 .status span {
   overflow:hidden;
   text-overflow:ellipsis;
   white-space:nowrap
 }
 
+.shade {
+  display:none
+}
+
+@media(hover:none) {
+  .file-menu {
+    opacity:1
+  }
+}
+
 @media(max-width:650px) {
   .sidebar {
     position:absolute;
     z-index:5;
-    top:0;
-    bottom:0;
-    left:0;
-    width:min(82vw,300px);
+    inset:0 auto 0 0;
+    width:min(90vw,320px)!important;
     max-width:none;
     box-shadow:10px 0 24px #0005
+  }
+
+  .sidebar.collapsed {
+    height:var(--bar);
+    width:44px!important;
+    min-width:44px;
+    border:0;
+    box-shadow:none
+  }
+
+  .sidebar.collapsed .sidehead {
+    padding:0
+  }
+
+  .sidebar:not(.collapsed) ~ .shade {
+    position:absolute;
+    display:block;
+    inset:0;
+    z-index:4;
+    background:#0006
   }
 
   .handle {
     display:none
   }
 
-  .file {
+  .tab-strip {
+    padding-left:44px
+  }
+
+  .sidehead {
+    padding:0 4px;
+    gap:0
+  }
+
+  .file,.context-item,.quick-open-option {
     min-height:44px
   }
 
-  .file-menu {
+  .file-menu,.icon {
     opacity:1;
     width:40px;
     height:40px
   }
 
-  .icon {
-    min-width:40px;
-    min-height:40px
+  .tab-close {
+    width:36px;
+    height:36px
+  }
+
+  .tab-label {
+    padding:0 4px 0 12px
+  }
+
+  .tab {
+    padding-right:2px
+  }
+
+  .run-action,.output-actions button {
+    height:36px
+  }
+
+  .run-action {
+    width:68px
+  }
+
+  .output-head {
+    gap:4px;
+    padding:0 4px 0 12px
+  }
+
+  .dialog-input,.quick-open-query,.terminal-entry input {
+    font-size:16px
   }
 
   .status {
     padding:0 10px
   }
+}
 
+@media(max-height:340px) {
+  .quick-open-dialog {
+    max-height:calc(100dvh - 16px)
+  }
 
+  .quick-open-hint {
+    display:none
+  }
 }
 </style>
 </head>
@@ -738,18 +869,19 @@ button:focus-visible,textarea:focus-visible {
               <path d="M12 16V3m0 0L7 8m5-5l5 5M4 15v5h16v-5"/>
             </svg>
           </button>
-          <button class="icon" id="add" aria-label="New Python file">＋</button>
-          <button class="icon" id="workspace-actions" aria-label="Workspace actions" aria-haspopup="menu" title="Workspace actions">…</button>
+          <button class="icon" id="add" aria-label="New Python file" title="New Python file"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button class="icon" id="workspace-actions" aria-label="Workspace actions" aria-haspopup="menu" title="Workspace actions"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke-width="3.5" d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
         </div>
         <div class="files" id="files"></div>
       </aside>
       <div class="handle" id="side-handle" role="separator" aria-label="Resize explorer"></div>
-      <section class="workspace">
+      <div class="shade" id="shade" aria-hidden="true"></div>
+      <section class="workspace" id="workspace">
         <div class="tab-strip">
           <nav class="tabs" id="tabs" aria-label="Open files"></nav>
           <div class="run-controls">
-            <button class="run-action" type="button" id="run" title="Run active Python file">Run</button>
-            <button class="run-action" type="button" id="stop" title="Stop execution" hidden>Stop</button>
+            <button class="run-action" type="button" id="run" title="Run active Python file"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16l13-8z" fill="currentColor"/></svg>Run</button>
+            <button class="run-action" type="button" id="stop" title="Stop execution" hidden><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1" fill="currentColor"/></svg>Stop</button>
           </div>
         </div>
         <div class="editor">
@@ -761,7 +893,7 @@ button:focus-visible,textarea:focus-visible {
         </div>
         <section class="output-pane" id="output-pane" aria-label="Python output" hidden>
           <div class="output-head">
-            <span class="output-title">Output <span id="output-state"></span></span>
+            <span class="output-title">Output <span id="output-state" role="status"></span></span>
             <div class="output-actions">
               <button type="button" id="output-clear">Clear</button>
               <button type="button" id="output-close" aria-label="Close output">Close</button>
@@ -772,7 +904,7 @@ button:focus-visible,textarea:focus-visible {
       </section>
     </div>
     <footer class="status">
-      <span id="state">Saved locally</span>
+      <span id="state" role="status"></span>
       <span id="position">Ln 1, Col 1</span>
     </footer>
   </div>
@@ -821,15 +953,53 @@ const Store = (() => {
     data = initial;
   }
 
-  const save = () => {
-    try {
-      localStorage.setItem(key, JSON.stringify(data));
-    } catch {
-      document.getElementById("state").textContent = "Storage unavailable. Changes not persisted.";
-    }
+  const status = document.getElementById("state");
+  let timer = null;
+  let failed = false;
+  let warning = "";
+
+  const report = (message = "") => {
+    const text = failed ? "Not saved locally. Download a backup."
+      : message || warning || (timer !== null ? "Saving…" : "Saved locally");
+    if (status.textContent !== text) status.textContent = text;
+    status.title = text;
+    status.classList.toggle("output-error", failed);
   };
 
-  return { get: () => data, save };
+  const save = () => {
+    clearTimeout(timer);
+    timer = null;
+    try {
+      localStorage.setItem(key, JSON.stringify(data));
+      failed = false;
+    } catch {
+      failed = true;
+    }
+    report();
+  };
+
+  const schedule = () => {
+    if (timer !== null) return;
+    timer = setTimeout(save, 200);
+    report();
+  };
+
+  const flush = () => {
+    if (timer !== null) save();
+  };
+
+  addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) flush();
+  });
+
+  return {
+    get:() => data, save, schedule, report,
+    warn:message => {
+      warning = message;
+      report();
+    }
+  };
 })();
 
 const Dialog = (() => {
@@ -880,7 +1050,7 @@ const Dialog = (() => {
       input.focus();
       input.select();
     } else {
-      submit.focus();
+      cancel.focus();
     }
   });
 
@@ -946,7 +1116,7 @@ const ContextMenu = (() => {
       button.setAttribute("role", "menuitem");
       button.disabled = Boolean(action.disabled);
       button.onclick = () => {
-        hide();
+        hide(true);
         action.run();
       };
       menu.append(button);
@@ -955,6 +1125,7 @@ const ContextMenu = (() => {
     menu.style.left = "0px";
     menu.style.top = "0px";
     menu.hidden = false;
+    menu.scrollTop = 0;
 
     const rect = menu.getBoundingClientRect();
     menu.style.left = Math.max(8, Math.min(x, innerWidth - rect.width - 8)) + "px";
@@ -1032,7 +1203,7 @@ const Workspace = (() => {
       model.updateOptions({ tabSize:4, insertSpaces:true, trimAutoWhitespace:true });
       model.onDidChangeContent(() => {
         state.files[name] = model.getValue();
-        Store.save();
+        Store.schedule();
       });
       models.set(name, model);
     }
@@ -1053,7 +1224,7 @@ const Workspace = (() => {
       if (previous) viewStates.set(previous.uri.path.slice(1), editor.saveViewState());
       editor.setModel(next);
       const saved = viewStates.get(state.active);
-      if (saved) editor.restoreViewState(saved);
+      if (saved) restoreEditorState(() => editor.restoreViewState(saved));
     }
 
     position();
@@ -1072,89 +1243,143 @@ const Workspace = (() => {
     models.delete(name);
   };
 
-  const focus = () => editor?.focus();
+  const restoreEditorState = restore => {
+    const occurrencesHighlight = editor.getOption(monacoAPI.editor.EditorOption.occurrencesHighlight);
+    editor.updateOptions({ occurrencesHighlight:"off" });
+    try {
+      restore();
+    } finally {
+      editor.updateOptions({ occurrencesHighlight });
+    }
+  };
+
+  const focus = () => {
+    Layout.dismiss();
+    if (editor && !editor.hasTextFocus()) restoreEditorState(() => editor.focus());
+  };
+
+  const makeRow = name => {
+    const row = document.createElement("div");
+    row.className = "file-row";
+
+    const button = document.createElement("button");
+    button.className = "file";
+    button.textContent = name;
+    button.title = name;
+    button.onclick = () => open(name);
+
+    const more = document.createElement("button");
+    more.className = "file-menu";
+    more.append($("workspace-actions").firstElementChild.cloneNode(true));
+    more.title = "File actions";
+    more.setAttribute("aria-label", "Actions for " + name);
+    more.setAttribute("aria-haspopup", "menu");
+    more.onclick = () => {
+      const rect = more.getBoundingClientRect();
+      ContextMenu.show(fileActions(name), rect.right, rect.bottom, more);
+    };
+
+    row.addEventListener("contextmenu", event => {
+      event.preventDefault();
+      ContextMenu.show(fileActions(name), event.clientX, event.clientY, button);
+    });
+
+    row.addEventListener("keydown", event => {
+      if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+      event.preventDefault();
+      const rect = row.getBoundingClientRect();
+      ContextMenu.show(fileActions(name), rect.left + 12, rect.bottom, button);
+    });
+
+    row.append(button, more);
+    return row;
+  };
+
+  const makeTab = name => {
+    const tab = document.createElement("div");
+    tab.className = "tab";
+
+    const label = document.createElement("button");
+    label.className = "tab-label";
+    label.textContent = name;
+    label.title = name;
+    label.onclick = () => open(name);
+
+    const close = document.createElement("button");
+    close.className = "tab-close";
+    close.title = "Close " + name;
+    close.setAttribute("aria-label", close.title);
+    close.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
+    close.onclick = () => closeTab(name);
+    tab.append(label, close);
+
+    tab.addEventListener("contextmenu", event => {
+      event.preventDefault();
+      ContextMenu.show(tabActions(name), event.clientX, event.clientY, label);
+    });
+    tab.addEventListener("keydown", event => {
+      if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+      event.preventDefault();
+      const rect = tab.getBoundingClientRect();
+      ContextMenu.show(tabActions(name), rect.left + 10, rect.bottom, label);
+    });
+    return tab;
+  };
+
+  const syncList = (container, names, create) => {
+    const existing = new Map(Array.from(container.children, node => [node.dataset.name, node]));
+    const wanted = new Set(names);
+    for (const [name, node] of existing) {
+      if (!wanted.has(name)) node.remove();
+    }
+    names.forEach((name, index) => {
+      const node = existing.get(name) || create(name);
+      if (!existing.has(name)) node.dataset.name = name;
+      if (node !== container.children[index]) {
+        container.insertBefore(node, container.children[index] || null);
+      }
+      const active = name === state.active;
+      node.classList.toggle("active", active);
+      if (active) node.firstElementChild.setAttribute("aria-current", "true");
+      else node.firstElementChild.removeAttribute("aria-current");
+      if (container === tabs) node.lastElementChild.hidden = names.length === 1;
+    });
+  };
+
+  const revealTab = () => {
+    const tab = tabs.querySelector(".active");
+    if (!tab) return;
+    const bounds = tabs.getBoundingClientRect();
+    const rect = tab.getBoundingClientRect();
+    if (rect.left < bounds.left) tabs.scrollLeft += rect.left - bounds.left;
+    else if (rect.right > bounds.right) tabs.scrollLeft += rect.right - bounds.right;
+  };
+
+  new ResizeObserver(revealTab).observe(tabs);
+  tabs.addEventListener("wheel", event => {
+    if (event.ctrlKey || event.shiftKey || event.deltaX || tabs.scrollWidth <= tabs.clientWidth) return;
+    event.preventDefault();
+    tabs.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : 1);
+  }, { passive:false });
 
   const render = () => {
-    files.replaceChildren();
-    tabs.replaceChildren();
-
-    Object.keys(state.files).sort().forEach(name => {
-      const row = document.createElement("div");
-      row.className = "file-row" + (name === state.active ? " active" : "");
-
-      const button = document.createElement("button");
-      button.className = "file";
-      button.textContent = name;
-      button.title = name;
-      button.onclick = () => open(name);
-
-      const more = document.createElement("button");
-      more.className = "file-menu";
-      more.textContent = "…";
-      more.title = "File actions";
-      more.setAttribute("aria-label", "Actions for " + name);
-      more.setAttribute("aria-haspopup", "menu");
-      more.onclick = () => {
-        const rect = more.getBoundingClientRect();
-        ContextMenu.show(fileActions(name), rect.right, rect.bottom, more);
-      };
-
-      row.addEventListener("contextmenu", event => {
-        event.preventDefault();
-        ContextMenu.show(fileActions(name), event.clientX, event.clientY, button);
-      });
-
-      row.addEventListener("keydown", event => {
-        if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
-        event.preventDefault();
-        const rect = row.getBoundingClientRect();
-        ContextMenu.show(fileActions(name), rect.left + 12, rect.bottom, button);
-      });
-
-      row.append(button, more);
-      files.append(row);
-    });
-
-    state.open.forEach(name => {
-      if (!(name in state.files)) return;
-
-      const button = document.createElement("button");
-      button.className = "tab" + (name === state.active ? " active" : "");
-
-      const label = document.createElement("span");
-      label.textContent = name;
-
-      const close = document.createElement("span");
-      close.textContent = "×";
-      close.setAttribute("aria-label", "Close " + name);
-      close.onclick = event => {
-        event.stopPropagation();
-        closeTab(name);
-      };
-
-      button.append(label, close);
-      button.onclick = () => open(name);
-      button.addEventListener("contextmenu", event => {
-        event.preventDefault();
-        ContextMenu.show(tabActions(name), event.clientX, event.clientY, button);
-      });
-      button.addEventListener("keydown", event => {
-        if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
-        event.preventDefault();
-        const rect = button.getBoundingClientRect();
-        ContextMenu.show(tabActions(name), rect.left + 10, rect.bottom, button);
-      });
-      tabs.append(button);
-    });
-
+    syncList(files, Object.keys(state.files).sort(), makeRow);
+    syncList(tabs, state.open, makeTab);
+    revealTab();
+    files.querySelector(".active")?.scrollIntoView({ block:"nearest" });
     showActive();
     Store.save();
   };
 
   const open = name => {
-    if (!state.open.includes(name)) state.open.push(name);
-    state.active = name;
-    render();
+    if (state.active !== name) {
+      if (!state.open.includes(name)) state.open.push(name);
+      state.active = name;
+      render();
+    } else {
+      revealTab();
+    }
+    focus();
   };
 
   const validName = name => /^[\w.-]+\.py$/.test(name);
@@ -1163,7 +1388,7 @@ const Workspace = (() => {
   const MAX_BACKUP_BYTES = 128 * 1024 * 1024;
 
   const notify = message => {
-    $("state").textContent = message;
+    Store.report(message);
   };
 
   const saveDownload = (filename, contents, mime) => {
@@ -1276,6 +1501,7 @@ const Workspace = (() => {
     state.active = restored.active;
     state.open = restored.open;
     render();
+    focus();
     notify("Workspace restored");
   };
 
@@ -1328,7 +1554,6 @@ const Workspace = (() => {
 
     if (first) {
       open(first);
-      focus();
     }
 
     const summary = "Imported " + imported + " file" + (imported === 1 ? "" : "s");
@@ -1374,16 +1599,22 @@ const Workspace = (() => {
 
     state.files[name] = "";
     open(name);
-    focus();
+  };
+
+  const removeTab = name => {
+    const index = state.open.indexOf(name);
+    if (index === -1) return;
+    state.open.splice(index, 1);
+    if (state.active !== name) return;
+    state.active = state.open[index] ?? state.open[index - 1] ?? Object.keys(state.files)[0];
+    if (!state.open.length) state.open.push(state.active);
   };
 
   const closeTab = name => {
-    state.open = state.open.filter(item => item !== name);
-    if (state.active === name) {
-      state.active = state.open[0] || Object.keys(state.files)[0];
-    }
-    if (!state.open.length) state.open.push(state.active);
+    if (state.open.length <= 1) return;
+    removeTab(name);
     render();
+    focus();
   };
 
   const renameFile = async name => {
@@ -1399,6 +1630,7 @@ const Workspace = (() => {
     state.open = state.open.map(item => item === name ? next : item);
     if (state.active === name) state.active = next;
     render();
+    focus();
   };
 
   const duplicateFile = name => {
@@ -1422,14 +1654,9 @@ const Workspace = (() => {
     disposeFile(name);
     viewStates.delete(name);
     delete state.files[name];
-    state.open = state.open.filter(item => item !== name);
-
-    if (state.active === name) {
-      state.active = state.open[0] || Object.keys(state.files)[0];
-      if (!state.open.includes(state.active)) state.open.push(state.active);
-    }
-
+    removeTab(name);
     render();
+    focus();
   };
 
   const fileActions = name => [
@@ -1448,7 +1675,7 @@ const Workspace = (() => {
   ];
 
   const tabActions = name => [
-    { label:"Close tab", run:() => closeTab(name) },
+    { label:"Close tab", disabled:state.open.length <= 1, run:() => closeTab(name) },
     {
       label:"Close other tabs",
       disabled:state.open.length <= 1,
@@ -1456,6 +1683,7 @@ const Workspace = (() => {
         state.open = [name];
         state.active = name;
         render();
+        focus();
       }
     },
     { separator:true },
@@ -1532,7 +1760,6 @@ const Workspace = (() => {
     if (!Object.hasOwn(state.files, name)) return;
     quickDialog.close();
     open(name);
-    focus();
   };
 
   const quickOpen = () => {
@@ -1611,7 +1838,7 @@ const Workspace = (() => {
       colors:{
         "editor.background":"#171717",
         "editor.foreground":"#F2F2F2",
-        "editorLineNumber.foreground":"#858585",
+        "editorLineNumber.foreground":"#939393",
         "editorLineNumber.activeForeground":"#DBDBDB",
         "editorGutter.background":"#171717",
         "editorCursor.foreground":"#F2F2F2",
@@ -1622,9 +1849,26 @@ const Workspace = (() => {
         "editorIndentGuide.activeBackground1":"#FFFFFF44",
         "editorWidget.background":"#292929",
         "editorSuggestWidget.background":"#292929",
+        "editorSuggestWidget.selectedBackground":"#404040",
+        "editorSuggestWidget.selectedForeground":"#F2F2F2",
+        "editorSuggestWidget.highlightForeground":"#A8BDD8",
+        "editorSuggestWidget.focusHighlightForeground":"#BDD5F1",
+        "editorWidget.border":"#434343",
+        "menu.background":"#292929",
+        "menu.foreground":"#F2F2F2",
+        "menu.selectionBackground":"#393939",
+        "menu.separatorBackground":"#424242",
+        "focusBorder":"#A8BDD8",
         "editorHoverWidget.background":"#292929",
         "minimap.background":"#171717"
       }
+    });
+
+    const displayOptions = width => ({
+      glyphMargin:false,
+      lineNumbersMinChars:width < 520 ? 2 : 3,
+      lineDecorationsWidth:width < 520 ? 6 : 10,
+      minimap:{ enabled:width >= 760, showSlider:"mouseover" }
     });
 
     editor = monaco.editor.create(host, {
@@ -1632,13 +1876,11 @@ const Workspace = (() => {
       theme:"python-editor-dark",
       ariaLabel:"Python code editor",
       fontFamily:"ui-monospace, SFMono-Regular, Consolas, monospace",
-      fontSize:15,
-      lineHeight:25,
+      fontSize:16,
+      lineHeight:26,
       lineNumbers:"on",
-      lineNumbersMinChars:3,
-      glyphMargin:true,
+      ...displayOptions(host.clientWidth),
       folding:true,
-      minimap:{ enabled:true, showSlider:"mouseover" },
       bracketPairColorization:{ enabled:true },
       guides:{ bracketPairs:true, indentation:true },
       autoClosingBrackets:"always",
@@ -1662,15 +1904,17 @@ const Workspace = (() => {
       wordWrap:"off"
     });
 
-    editor.onDidChangeModelContent(() => {
-      if (!editor.getModel()) return;
-      state.files[state.active] = editor.getValue();
-      Store.save();
-    });
+    let previousWidth = host.clientWidth;
+    new ResizeObserver(() => {
+      const width = host.clientWidth;
+      if ([520, 760].some(limit => (width < limit) !== (previousWidth < limit))) {
+        editor.updateOptions(displayOptions(width));
+      }
+      previousWidth = width;
+    }).observe(host);
 
     editor.onDidChangeCursorPosition(position);
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-      state.files[state.active] = editor.getValue();
       Store.save();
     });
 
@@ -1706,8 +1950,7 @@ const PythonIntelligence = (() => {
   const fail = message => {
     if (failed) return;
     failed = true;
-    document.getElementById("state").textContent =
-      "Python IntelliSense unavailable. Monaco editing still works.";
+    Store.warn("Python IntelliSense unavailable");
     console.error("Python language service:", message);
     for (const done of awaiting.values()) done(null);
     awaiting.clear();
@@ -1976,7 +2219,7 @@ const MonacoLoader = (() => {
     loading = false;
     label.textContent = "Monaco Editor could not load. Check your network or content filter.";
     retry.hidden = false;
-    document.getElementById("state").textContent = "Monaco unavailable. Files remain saved locally.";
+    Store.warn("Monaco unavailable");
     if (error) console.error("Monaco initialization failed:", error);
   };
 
@@ -2006,11 +2249,12 @@ const MonacoLoader = (() => {
         window.require.config({ paths:{ vs:base + "vs" } });
         window.require(["vs/editor/editor.main"], () => {
           try {
+            Store.warn("");
             Workspace.mount(window.monaco);
             ready = true;
             loading = false;
             message.hidden = true;
-            document.getElementById("state").textContent = "Saved locally";
+            Store.report();
           } catch (error) {
             fail(error);
           }
@@ -2035,23 +2279,186 @@ const PythonRunner = (() => {
   const output = $("output-content");
   const status = $("output-state");
   const close = $("output-close");
-  const workerSource = "const base = \"https://cdn.jsdelivr.net/pyodide/v314.0.8/full/\";\nlet runtime = null;\nlet busy = false;\nlet pendingInput = null;\n\nconst requestInput = () => new Promise(resolve => {\n  pendingInput = resolve;\n  self.postMessage({ type:\"input-request\" });\n});\n\nself.onmessage = async event => {\n  if (event.data.type === \"input-response\") {\n    if (!pendingInput) return;\n    const resolve = pendingInput;\n    pendingInput = null;\n    resolve(String(event.data.value ?? \"\"));\n    return;\n  }\n\n  if (event.data.type !== \"run\" || busy) return;\n  busy = true;\n\n  try {\n    if (!runtime) {\n      self.postMessage({ type:\"state\", value:\"Loading Python runtime\" });\n      const { loadPyodide } = await import(base + \"pyodide.mjs\");\n      runtime = await loadPyodide({ indexURL:base });\n      const stdoutDecoder = new TextDecoder();\n      const stderrDecoder = new TextDecoder();\n      runtime.setStdout({\n        write(bytes) {\n          self.postMessage({ type:\"output\", value:stdoutDecoder.decode(bytes, { stream:true }) });\n          return bytes.length;\n        }\n      });\n      runtime.setStderr({\n        write(bytes) {\n          self.postMessage({ type:\"error\", value:stderrDecoder.decode(bytes, { stream:true }) });\n          return bytes.length;\n        }\n      });\n      runtime.setStdin({ error:true });\n      runtime.FS.mkdirTree(\"/home/python-editor\");\n      runtime.FS.chdir(\"/home/python-editor\");\n    }\n\n    const files = event.data.files;\n    const active = event.data.active;\n    if (!Object.hasOwn(files, active) || !/^[\\w.-]+\\.py$/.test(active)) {\n      throw new Error(\"Choose a valid Python file.\");\n    }\n\n    self.postMessage({ type:\"state\", value:\"Preparing files\" });\n\n    for (const name of runtime.FS.readdir(\"/home/python-editor\")) {\n      if (/^[\\w.-]+\\.py$/.test(name)) runtime.FS.unlink(\"/home/python-editor/\" + name);\n    }\n\n    for (const [name, content] of Object.entries(files)) {\n      if (/^[\\w.-]+\\.py$/.test(name)) {\n        runtime.FS.writeFile(\"/home/python-editor/\" + name, String(content));\n      }\n    }\n\n    for (const content of Object.values(files)) {\n      await runtime.loadPackagesFromImports(String(content));\n    }\n    runtime.runPython(\"import sys, importlib\\nsys.path.insert(0, '/home/python-editor') if '/home/python-editor' not in sys.path else None\\nimportlib.invalidate_caches()\");\n\n    for (const name of Object.keys(files)) {\n      const moduleName = name.slice(0, -3);\n      if (/^[A-Za-z_]\\w*$/.test(moduleName)) {\n        runtime.runPython(\"import sys\\nsys.modules.pop(\" + JSON.stringify(moduleName) + \", None)\");\n      }\n    }\n\n    runtime.globals.set(\"__editor_file\", \"/home/python-editor/\" + active);\n    runtime.globals.set(\"__editor_request_input\", requestInput);\n    runtime.runPython(\"import builtins\\nfrom pyodide.ffi import run_sync, can_run_sync\\nasync def __editor_wait_for_input():\\n    return await __editor_request_input()\\ndef __editor_live_input(prompt=''):\\n    if prompt: print(prompt, end='', flush=True)\\n    if not can_run_sync(): raise RuntimeError('Interactive input requires a JSPI-compatible browser (Chrome 137 or newer).')\\n    return str(run_sync(__editor_wait_for_input()))\\nbuiltins.input = __editor_live_input\");\n    self.postMessage({ type:\"state\", value:\"Running \" + active });\n    try {\n      const result = await runtime.runPythonAsync(\"import runpy\\nrunpy.run_path(__editor_file, run_name='__main__')\");\n      result?.destroy?.();\n    } finally {\n      runtime.globals.delete(\"__editor_file\");\n      runtime.globals.delete(\"__editor_request_input\");\n    }\n\n    self.postMessage({ type:\"done\", success:true });\n  } catch (error) {\n    const message = String(error?.message || error);\n\n    self.postMessage({ type:\"error\", value:message + \"\\n\" });\n    self.postMessage({ type:\"done\", success:false });\n  } finally {\n    pendingInput = null;\n    busy = false;\n  }\n};";
+
+  function pythonWorker() {
+    const base = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
+    let runtime = null;
+    let busy = false;
+    let pendingInput = null;
+
+    let buffered = "";
+    let channel = "";
+    let lastFlush = 0;
+
+    const flush = () => {
+      if (!buffered) return;
+      self.postMessage({ type:channel, value:buffered });
+      buffered = "";
+      lastFlush = performance.now();
+    };
+
+    const stream = type => {
+      const decoder = new TextDecoder();
+      return {
+        write(bytes) {
+          if (channel !== type) flush();
+          channel = type;
+          buffered += decoder.decode(bytes, { stream:true });
+          if (buffered.length >= 16384 || performance.now() - lastFlush >= 24) flush();
+          return bytes.length;
+        }
+      };
+    };
+
+    const requestInput = () => new Promise(resolve => {
+      flush();
+      pendingInput = resolve;
+      self.postMessage({ type:"input-request" });
+    });
+
+    self.onmessage = async event => {
+      if (event.data.type === "input-response") {
+        if (!pendingInput) return;
+        const resolve = pendingInput;
+        pendingInput = null;
+        resolve(String(event.data.value ?? ""));
+        return;
+      }
+
+      if (event.data.type !== "run" || busy) return;
+      busy = true;
+
+      try {
+        if (!runtime) {
+          self.postMessage({ type:"state", value:"Loading Python runtime" });
+          const { loadPyodide } = await import(base + "pyodide.mjs");
+          runtime = await loadPyodide({ indexURL:base });
+          runtime.setStdout(stream("output"));
+          runtime.setStderr(stream("error"));
+          runtime.setStdin({ error:true });
+          runtime.FS.mkdirTree("/home/python-editor");
+        }
+
+        runtime.FS.chdir("/home/python-editor");
+        const files = event.data.files;
+        const active = event.data.active;
+        if (!Object.hasOwn(files, active) || !/^[\w.-]+\.py$/.test(active)) {
+          throw new Error("Choose a valid Python file.");
+        }
+
+        self.postMessage({ type:"state", value:"Preparing files" });
+
+        for (const name of runtime.FS.readdir("/home/python-editor")) {
+          if (/^[\w.-]+\.py$/.test(name)) runtime.FS.unlink("/home/python-editor/" + name);
+        }
+
+        for (const [name, content] of Object.entries(files)) {
+          if (/^[\w.-]+\.py$/.test(name)) {
+            runtime.FS.writeFile("/home/python-editor/" + name, String(content));
+          }
+        }
+
+        for (const content of Object.values(files)) {
+          await runtime.loadPackagesFromImports(String(content));
+        }
+        runtime.globals.set("__editor_file", "/home/python-editor/" + active);
+        runtime.globals.set("__editor_request_input", requestInput);
+        self.postMessage({ type:"state", value:"Running " + active });
+        try {
+          const success = await runtime.runPythonAsync(`
+import builtins, importlib, linecache, runpy, sys, traceback
+from pyodide.ffi import run_sync, can_run_sync
+
+def __editor_prepare():
+    root = "/home/python-editor/"
+    if root[:-1] not in sys.path:
+        sys.path.insert(0, root[:-1])
+    sys.dont_write_bytecode = True
+    for name, module in list(sys.modules.items()):
+        path = getattr(module, "__file__", None)
+        if isinstance(path, str) and path.startswith(root):
+            sys.modules.pop(name, None)
+    importlib.invalidate_caches()
+    linecache.clearcache()
+
+async def __editor_wait_for_input():
+    return await __editor_request_input()
+
+def __editor_live_input(prompt=""):
+    if prompt:
+        print(prompt, end="", flush=True)
+    if not can_run_sync():
+        raise RuntimeError("Interactive input requires a browser with JSPI support.")
+    return str(run_sync(__editor_wait_for_input()))
+
+def __editor_run():
+    __editor_prepare()
+    builtins.input = __editor_live_input
+    try:
+        runpy.run_path(__editor_file, run_name="__main__")
+        return True
+    except BaseException as exc:
+        frame = exc.__traceback__
+        while frame and not frame.tb_frame.f_code.co_filename.startswith("/home/python-editor/"):
+            frame = frame.tb_next
+        if frame is None and not isinstance(exc, SyntaxError):
+            raise
+        traceback.print_exception(type(exc), exc, frame)
+        return False
+
+__editor_run()
+`);
+          flush();
+          self.postMessage({ type:"done", success });
+        } finally {
+          runtime.globals.delete("__editor_file");
+          runtime.globals.delete("__editor_request_input");
+        }
+      } catch (error) {
+        flush();
+        const message = String(error?.message || error);
+        self.postMessage({ type:"error", value:message + "\n" });
+        self.postMessage({ type:"done", success:false });
+      } finally {
+        pendingInput = null;
+        busy = false;
+      }
+    };
+  }
+
+  const workerSource = "(" + pythonWorker.toString() + ")();";
   let worker = null;
   let running = false;
   let pendingForm = null;
 
+  const pending = document.createDocumentFragment();
+  let frame = null;
+
+  const flushOutput = () => {
+    cancelAnimationFrame(frame);
+    frame = null;
+    if (!pending.childNodes.length) return;
+    const follow = output.scrollHeight - output.scrollTop - output.clientHeight <= 4;
+    output.append(pending);
+    if (follow) output.scrollTop = output.scrollHeight;
+  };
+
   const append = (value, kind = "") => {
     if (!value) return;
-    const span = document.createElement("span");
-    span.className = kind ? "output-" + kind : "";
-    span.textContent = String(value);
-    output.append(span);
-    output.scrollTop = output.scrollHeight;
+    const className = kind ? "output-" + kind : "";
+    let span = pending.lastElementChild;
+    if (!span || span.className !== className) {
+      span = document.createElement("span");
+      span.className = className;
+      pending.append(span);
+    }
+    span.append(String(value));
+    if (frame === null) frame = requestAnimationFrame(flushOutput);
   };
 
   const setRunning = value => {
     running = value;
-    run.disabled = value;
+    run.hidden = value;
     stop.hidden = !value;
     close.disabled = value;
   };
@@ -2066,11 +2473,15 @@ const PythonRunner = (() => {
     removeInput();
     setRunning(false);
     status.textContent = success ? "Finished" : stopped ? "Stopped" : "Error";
-    if (message) append(message, success ? "info" : "error");
+    if (message) append(message, stopped || success ? "info" : "error");
+    flushOutput();
   };
 
   const disposeWorker = () => {
-    worker?.terminate();
+    if (!worker) return;
+    worker.onmessage = null;
+    worker.onerror = null;
+    worker.terminate();
     worker = null;
   };
 
@@ -2090,6 +2501,7 @@ const PythonRunner = (() => {
     input.setAttribute("aria-label", "Type Python input and press Enter");
     form.append(input);
 
+    flushOutput();
     pendingForm = form;
     output.append(form);
     output.scrollTop = output.scrollHeight;
@@ -2123,7 +2535,7 @@ const PythonRunner = (() => {
       else if (data.type === "error") append(data.value, "error");
       else if (data.type === "input-request") requestInput();
       else if (data.type === "done") {
-        if (data.success && !output.textContent) append("Program finished with no output.\n", "info");
+        if (data.success && !output.hasChildNodes() && !pending.hasChildNodes()) append("Program finished with no output.\n", "info");
         end(data.success);
       }
     };
@@ -2160,8 +2572,13 @@ const PythonRunner = (() => {
   };
 
   $("output-clear").onclick = () => {
-    if (pendingForm) output.replaceChildren(pendingForm);
-    else output.replaceChildren();
+    pending.replaceChildren();
+    if (pendingForm) {
+      while (pendingForm.previousSibling) pendingForm.previousSibling.remove();
+      pendingForm.querySelector("input").focus();
+    } else {
+      output.replaceChildren();
+    }
   };
   close.onclick = () => { if (!running) pane.hidden = true; };
   return { run:() => run.click() };
@@ -2170,31 +2587,46 @@ const PythonRunner = (() => {
 const Layout = (() => {
   const $ = id => document.getElementById(id);
   const sidebar = $("sidebar");
-  const mobile = () => matchMedia("(max-width:650px)").matches;
+  const narrow = matchMedia("(max-width:650px)");
   const toggle = $("toggle");
+  let desktopCollapsed = false;
 
-  const sync = () => {
-    toggle.setAttribute("aria-expanded", String(!sidebar.classList.contains("collapsed")));
+  const setCollapsed = collapsed => {
+    sidebar.classList.toggle("collapsed", collapsed);
+    toggle.setAttribute("aria-expanded", String(!collapsed));
+    $("workspace").inert = narrow.matches && !collapsed;
+    if (!narrow.matches) desktopCollapsed = collapsed;
+    if (!collapsed) sidebar.querySelector(".active")?.scrollIntoView({ block:"nearest" });
   };
 
-  sidebar.classList.toggle("collapsed", mobile());
+  const dismiss = () => {
+    if (narrow.matches && !sidebar.classList.contains("collapsed")) setCollapsed(true);
+  };
+
+  const sync = () => setCollapsed(narrow.matches || desktopCollapsed);
+  narrow.addEventListener("change", sync);
   sync();
 
-  toggle.onclick = () => {
-    sidebar.classList.toggle("collapsed");
-    sync();
-  };
+  toggle.onclick = () => setCollapsed(!sidebar.classList.contains("collapsed"));
+  $("shade").onclick = dismiss;
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open]")) return;
+    if (narrow.matches && !sidebar.classList.contains("collapsed")) {
+      dismiss();
+      toggle.focus();
+    }
+  });
 
   const handle = $("side-handle");
 
   handle.addEventListener("pointerdown", event => {
-    if (mobile()) return;
+    if (narrow.matches || event.button !== 0) return;
 
     event.preventDefault();
     handle.setPointerCapture(event.pointerId);
 
     const move = pointerEvent => {
-      sidebar.style.width = Math.max(150, Math.min(innerWidth * .45, pointerEvent.clientX)) + "px";
+      sidebar.style.width = Math.max(188, Math.min(innerWidth * .45, pointerEvent.clientX)) + "px";
     };
 
     const end = () => {
@@ -2207,6 +2639,8 @@ const Layout = (() => {
     handle.addEventListener("pointerup", end);
     handle.addEventListener("pointercancel", end);
   });
+
+  return { dismiss };
 })();
   </script>
 </body>
